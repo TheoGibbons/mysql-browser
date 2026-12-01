@@ -45,10 +45,10 @@ export function UpdateChip(): JSX.Element | null {
         <>
           <span className="update-chip-label">
             {busyCount === 1 ? '1 query is' : `${busyCount} queries are`} still running. Restart
-            anyway?
+            app anyway?
           </span>
           <button className="update-chip-action" onClick={() => void window.api.updates.install()}>
-            Restart anyway
+            Restart app anyway
           </button>
           <button className="update-chip-action" onClick={() => setConfirming(false)}>
             Cancel
@@ -66,7 +66,7 @@ export function UpdateChip(): JSX.Element | null {
               else void window.api.updates.install()
             }}
           >
-            Restart now
+            Update now
           </button>
           <button
             className="update-chip-close"

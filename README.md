@@ -213,7 +213,7 @@ public and the feed is read anonymously.
 The app holds live database connections and unsaved editor content, so it never
 restarts itself. It checks 10 seconds after launch and every 6 hours after that,
 downloads in the background, and `autoInstallOnAppQuit` applies the update the
-next time the user closes the app. The chip offers an explicit "Restart now" for
+next time the user closes the app. The chip offers an explicit "Update now" for
 people who would rather not wait. A missing or unreachable feed is logged and
 kept out of the UI, since being offline is the ordinary case.
 

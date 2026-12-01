@@ -4,7 +4,7 @@
  * The app holds live database connections and unsaved editor content, so it
  * never restarts itself. Updates download quietly and `autoInstallOnAppQuit`
  * applies them when the user closes the app of their own accord; the renderer
- * only offers an explicit "Restart now" for people who don't want to wait.
+ * only offers an explicit "Update now" for people who don't want to wait.
  */
 
 import { app, BrowserWindow } from 'electron'
