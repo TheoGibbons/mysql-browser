@@ -278,6 +278,24 @@ export async function saveConnection(config: ConnectionConfig): Promise<Connecti
   return stored.map(unprotect)
 }
 
+/**
+ * Remembers the database last picked in the tree for a Postgres connection.
+ * Patches the stored entry rather than saving the renderer's copy, so nothing
+ * else about the connection can be overwritten by a stale one.
+ */
+export async function setConnectionDatabase(
+  id: string,
+  database: string
+): Promise<ConnectionConfig[]> {
+  const stored = await readJson<ConnectionConfig[]>(file('connections.json'), [])
+  const index = stored.findIndex((c) => c.id === id)
+  if (index >= 0) {
+    stored[index] = { ...stored[index], database }
+    await writeJson(file('connections.json'), stored)
+  }
+  return stored.map(unprotect)
+}
+
 export async function deleteConnection(id: string): Promise<ConnectionConfig[]> {
   const stored = await readJson<ConnectionConfig[]>(file('connections.json'), [])
   const next = stored.filter((c) => c.id !== id)

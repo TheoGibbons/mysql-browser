@@ -58,6 +58,17 @@ export interface ConnTab {
   /** Lists the server's own schemas in the tree. Off by default, saved per connection. */
   showSystemSchemas: boolean
 
+  /**
+   * Postgres: the database this tab is in, or — until it connects — the one
+   * its cached schemas came from. Once connected, `config.database` holds the
+   * same name, so a reconnect never moves the tab to another database.
+   */
+  database: string
+  /** Postgres: databases the login may open, for the picker above the tree. */
+  databases: string[]
+  /** The database a switch is on its way to, while it runs. */
+  switchingTo: string | null
+
   tabs: QueryTabState[]
   activeTabId: string | null
   running: Record<string, boolean>
@@ -68,6 +79,37 @@ export interface ConnTab {
   historySeq: number
 
   layout: SessionLayout
+}
+
+/** Why a tab cannot switch database right now, or null when it can. */
+export function databaseSwitchBlocker(tab: ConnTab): string | null {
+  if (tab.switchingTo) return `Switching to ${tab.switchingTo}…`
+  if (tab.status !== 'connected') return 'Connect to switch database.'
+  if (Object.keys(tab.running).length > 0) {
+    return 'Switching database reconnects every query tab. Wait for running queries to finish, or stop them.'
+  }
+  return null
+}
+
+/**
+ * The tab, moved to `database`. Nothing it knew about another database —
+ * schemas, columns, what was expanded or selected — applies to this one.
+ */
+function inDatabase(tab: ConnTab, database: string): ConnTab {
+  const config = { ...tab.config, database }
+  if (tab.database === database) return { ...tab, config }
+  return {
+    ...tab,
+    database,
+    config,
+    schemas: [],
+    schemasFetchedAt: 0,
+    columnsCache: {},
+    expanded: {},
+    activeSchema: tab.config.defaultSchema || null,
+    selectedNodes: [],
+    selectionAnchor: null
+  }
 }
 
 interface AppState {
@@ -98,6 +140,12 @@ interface AppState {
   applyStatus(sessionId: string, status: SessionStatus, message?: string, serverVersion?: string): void
 
   refreshSchemas(sessionId: string, force?: boolean): Promise<void>
+  refreshDatabases(sessionId: string): Promise<void>
+  /**
+   * Moves a Postgres tab to another database: checks it will open, reconnects
+   * the session to it and remembers it as the connection's database.
+   */
+  switchDatabase(sessionId: string, database: string): Promise<void>
   loadSchemaColumns(sessionId: string, schema: string): Promise<void>
   toggleExpanded(sessionId: string, key: string): void
   setSchemaFilter(sessionId: string, filter: string): void
@@ -193,6 +241,14 @@ export const useAppStore = create<AppState>((set, get) => {
     get().connTabs.find((t) => t.sessionId === sessionId)
 
   /**
+   * Pins a Postgres tab to the database its session opened — which the driver
+   * picks itself when none is configured — so later reconnects land there too.
+   */
+  const adoptDatabase = (sessionId: string, database: string | undefined): void => {
+    if (database) patchConn(sessionId, (t) => inDatabase(t, database))
+  }
+
+  /**
    * The session can be left disconnected by a dropped socket the worker could
    * not repair on its own. Reopen it before a run rather than making the user
    * hunt for the Reconnect button, and log `action` as failed if that fails.
@@ -243,14 +299,29 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setConnections(connections) {
-      set({ connections })
-      // Keep open tabs pointing at the latest config after an edit.
-      set((state) => ({
-        connTabs: state.connTabs.map((tab) => {
-          const config = connections.find((c) => c.id === tab.connectionId)
-          return config ? { ...tab, config, name: config.name } : tab
-        })
-      }))
+      // Keep open tabs pointing at the latest config after an edit — except that
+      // each stays in the database it is in. Only an edit to the saved database
+      // moves a tab, and then on its next reconnect.
+      set((state) => {
+        const before = new Map(state.connections.map((c) => [c.id, c.database ?? '']))
+        return {
+          connections,
+          connTabs: state.connTabs.map((tab) => {
+            const config = connections.find((c) => c.id === tab.connectionId)
+            if (!config) return tab
+            const moved = before.get(config.id) !== (config.database ?? '')
+            return {
+              ...tab,
+              name: config.name,
+              config: moved ? config : { ...config, database: tab.config.database },
+              database:
+                moved && tab.status !== 'connected'
+                  ? config.database?.trim() || tab.database
+                  : tab.database
+            }
+          })
+        }
+      })
     },
 
     setGroups(groups) {
@@ -289,6 +360,9 @@ export const useAppStore = create<AppState>((set, get) => {
         selectionAnchor: null,
         filter: '',
         showSystemSchemas: false,
+        database: config.engine === 'postgres' ? (config.database?.trim() ?? '') : '',
+        databases: [],
+        switchingTo: null,
         tabs: [],
         activeTabId: null,
         running: {},
@@ -316,6 +390,9 @@ export const useAppStore = create<AppState>((set, get) => {
             // connection's default schema rather than to no schema at all.
             activeSchema: meta.activeSchema ?? t.activeSchema,
             showSystemSchemas: meta.showSystemSchemas,
+            // Names the database the cached schemas belong to, which can differ
+            // from the configured one when another tab last switched.
+            database: meta.database || t.database,
             // Completed rather than taken as-is: a session file written by an
             // older version is missing whatever has been added since, and a
             // missing pane size is an unset CSS height, not a default one.
@@ -344,7 +421,8 @@ export const useAppStore = create<AppState>((set, get) => {
 
       if (shouldConnect) {
         try {
-          await window.api.session.connect(sessionId)
+          const result = await window.api.session.connect(sessionId)
+          adoptDatabase(sessionId, result.database)
           await get().refreshSchemas(sessionId, true)
         } catch (err) {
           patchConn(sessionId, (t) => ({
@@ -405,7 +483,8 @@ export const useAppStore = create<AppState>((set, get) => {
         fetchMs: null
       })
       try {
-        await window.api.session.reconnect(sessionId, tab.config)
+        const result = await window.api.session.reconnect(sessionId, tab.config)
+        adoptDatabase(sessionId, result.database)
         get().updateHistory(sessionId, historyId, {
           status: 'ok',
           message: 'Connected',
@@ -435,6 +514,9 @@ export const useAppStore = create<AppState>((set, get) => {
     async refreshSchemas(sessionId, force = false) {
       const tab = conn(sessionId)
       if (!tab) return
+      // A forced refresh is a connect, a reconnect or the refresh button — each
+      // a moment the list of databases may have changed too.
+      if (force) void get().refreshDatabases(sessionId)
       if (tab.schemasLoading) return
       if (!force && tab.schemas.length > 0) return
 
@@ -458,6 +540,89 @@ export const useAppStore = create<AppState>((set, get) => {
           durationMs: null,
           fetchMs: null
         })
+      }
+    },
+
+    async refreshDatabases(sessionId) {
+      const tab = conn(sessionId)
+      if (!tab || tab.config.engine !== 'postgres' || tab.status !== 'connected') return
+      try {
+        const databases = await window.api.session.databases(sessionId)
+        patchConn(sessionId, (t) => ({ ...t, databases }))
+      } catch {
+        /* the picker still offers the database the tab is in */
+      }
+    },
+
+    async switchDatabase(sessionId, database) {
+      const tab = conn(sessionId)
+      if (!tab || !database || database === tab.database || databaseSwitchBlocker(tab)) return
+
+      const started = Date.now()
+      const historyId = get().pushHistory(sessionId, {
+        status: 'running',
+        startedAt: started,
+        action: 'Switch database',
+        message: `Opening ${database}…`,
+        durationMs: null,
+        fetchMs: null
+      })
+      const fail = (err: unknown): void => {
+        get().updateHistory(sessionId, historyId, {
+          status: 'error',
+          message: (err as Error).message,
+          durationMs: Date.now() - started
+        })
+      }
+      patchConn(sessionId, (t) => ({ ...t, switchingTo: database }))
+
+      // Proves the database takes this login before the session's connections
+      // are thrown away for it: pg_hba.conf, and poolers that route by database
+      // name, can refuse one the server lists.
+      try {
+        await window.api.session.probeDatabase(sessionId, database)
+      } catch (err) {
+        patchConn(sessionId, (t) => ({ ...t, switchingTo: null }))
+        fail(err)
+        return
+      }
+
+      patchConn(sessionId, (t) => inDatabase(t, database))
+      const moved = conn(sessionId)
+      if (!moved) return
+      try {
+        const result = await window.api.session.reconnect(sessionId, moved.config)
+        adoptDatabase(sessionId, result.database)
+        get().updateHistory(sessionId, historyId, {
+          status: 'ok',
+          message: `Connected to ${database}`,
+          durationMs: Date.now() - started
+        })
+      } catch (err) {
+        // The tab stays pinned to the new database, so Reconnect retries it.
+        fail(err)
+        return
+      } finally {
+        patchConn(sessionId, (t) => ({ ...t, switchingTo: null }))
+      }
+
+      await get().refreshSchemas(sessionId, true)
+
+      // Remembered for the next time the connection opens. Other tabs on the
+      // same connection stay in the database they are in.
+      try {
+        const saved = await window.api.connections.setDatabase(tab.connectionId, database)
+        set((state) => ({
+          connections: saved,
+          connTabs: state.connTabs.map((t) => {
+            const config = saved.find((c) => c.id === t.connectionId)
+            return config && t.connectionId === tab.connectionId
+              ? { ...t, config: { ...config, database: t.config.database } }
+              : t
+          })
+        }))
+      } catch (err) {
+        console.error('Failed to remember the database', err)
       }
     },
 
@@ -877,6 +1042,7 @@ export const useAppStore = create<AppState>((set, get) => {
           showSystemSchemas: tab.showSystemSchemas,
           schemas: tab.schemas,
           schemasFetchedAt: tab.schemasFetchedAt,
+          database: tab.database || undefined,
           layout: tab.layout
         })
       } catch (err) {

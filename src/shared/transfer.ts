@@ -312,10 +312,10 @@ export function defaultTransferState({
     outputName: dumpFileName(config.name, engine, 'p', now),
 
     inputPath: '',
-    // Postgres restores into a *database*, MySQL into a schema on the server it
-    // is already connected to.
-    targetSchema:
-      kind !== 'import' ? '' : engine === 'postgres' ? (config.database ?? '') : (preferred ?? ''),
+    // MySQL restores into a schema on the server it is already connected to.
+    // Postgres restores into a *database*: left blank, the one the tab is in at
+    // run time (`config.database`), so an import follows the tree's picker.
+    targetSchema: kind === 'import' && engine === 'mysql' ? (preferred ?? '') : '',
     force: false,
     pgArchive: false,
     // A failed restore should leave no half-created schema or partially loaded

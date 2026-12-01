@@ -55,8 +55,15 @@ const api = {
     remove: (id: string) => call<ConnectionConfig[]>('connections:delete', id),
     /** `testId` is a caller-made token that `testCancel` can stop the test with. */
     test: (config: ConnectionConfig, testId: string) =>
-      call<{ serverVersion: string; latencyMs: number }>('connections:test', config, testId),
+      call<{ serverVersion: string; latencyMs: number; database?: string }>(
+        'connections:test',
+        config,
+        testId
+      ),
     testCancel: (testId: string) => call<boolean>('connections:testCancel', testId),
+    /** Saves only the database, as picked in the tree. */
+    setDatabase: (id: string, database: string) =>
+      call<ConnectionConfig[]>('connections:setDatabase', id, database),
     /** The complete display order, each entry with the group it now sits in. */
     arrange: (placements: { id: string; groupId: string | null }[]) =>
       call<ConnectionConfig[]>('connections:arrange', placements),
@@ -99,9 +106,11 @@ const api = {
   session: {
     open: (sessionId: string, config: ConnectionConfig) =>
       call<{ status: SessionStatus; serverVersion?: string }>('session:open', sessionId, config),
-    connect: (sessionId: string) => call<{ serverVersion: string }>('session:connect', sessionId),
+    /** `database` is the Postgres database the session opened. */
+    connect: (sessionId: string) =>
+      call<{ serverVersion: string; database?: string }>('session:connect', sessionId),
     reconnect: (sessionId: string, config: ConnectionConfig) =>
-      call<{ serverVersion: string }>('session:reconnect', sessionId, config),
+      call<{ serverVersion: string; database?: string }>('session:reconnect', sessionId, config),
     close: (sessionId: string) => call<void>('session:close', sessionId),
     status: (sessionId: string) =>
       call<{ status: SessionStatus; message?: string; serverVersion?: string }>(
@@ -128,6 +137,11 @@ const api = {
       call<string>('session:createStatement', sessionId, kind, schema, table),
     charsets: (sessionId: string) =>
       call<{ charset: string; collations: string[] }[]>('session:charsets', sessionId),
+    /** Postgres databases the login may open; empty for MySQL. */
+    databases: (sessionId: string) => call<string[]>('session:databases', sessionId),
+    /** Opens and closes one connection to `database` without touching the session. */
+    probeDatabase: (sessionId: string, database: string) =>
+      call<void>('session:probeDatabase', sessionId, database),
 
     onStatus: (handler: (event: SessionStatusEvent) => void) =>
       subscribe<SessionStatusEvent>('session:status', handler),

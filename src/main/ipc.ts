@@ -110,6 +110,9 @@ export function registerIpc(): void {
     entry.cancel?.()
     return true
   })
+  handle('connections:setDatabase', (id: string, database: string) =>
+    store.setConnectionDatabase(id, database)
+  )
   handle('connections:arrange', (placements: { id: string; groupId: string | null }[]) =>
     store.arrangeConnections(placements)
   )
@@ -230,6 +233,10 @@ export function registerIpc(): void {
       requireSession(sessionId).createStatement(kind, schema, table)
   )
   handle('session:charsets', (sessionId: string) => requireSession(sessionId).charsets())
+  handle('session:databases', (sessionId: string) => requireSession(sessionId).listDatabases())
+  handle('session:probeDatabase', (sessionId: string, database: string) =>
+    requireSession(sessionId).probeDatabase(database)
+  )
 
   // --- persisted session state ------------------------------------------
 

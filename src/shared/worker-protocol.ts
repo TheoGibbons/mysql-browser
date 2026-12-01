@@ -30,6 +30,8 @@ export type WorkerRequest =
   | { id: number; type: 'createStatement'; kind: 'table' | 'schema'; schema: string; table?: string }
   | { id: number; type: 'setPrefs'; prefs: Preferences }
   | { id: number; type: 'charsets' }
+  | { id: number; type: 'listDatabases' }
+  | { id: number; type: 'probeDatabase'; database: string }
 
 export type WorkerResponse =
   | { id: number; ok: true; result: unknown }
@@ -59,9 +61,10 @@ export function isWorkerEvent(msg: WorkerMessage): msg is WorkerEvent {
 
 /** Result payload shapes, keyed by request type. */
 export interface WorkerResults {
-  connect: { serverVersion: string }
+  /** `database` is the Postgres database the connection opened, which it may have chosen itself. */
+  connect: { serverVersion: string; database?: string }
   disconnect: void
-  test: { serverVersion: string; latencyMs: number }
+  test: { serverVersion: string; latencyMs: number; database?: string }
   query: QueryOutcome
   cancel: { killed: boolean }
   /** One verdict per statement, in the order they were sent. */
@@ -74,4 +77,7 @@ export interface WorkerResults {
   createStatement: string
   setPrefs: void
   charsets: { charset: string; collations: string[] }[]
+  /** Databases the login may open — empty on MySQL, whose tree lists them as schemas. */
+  listDatabases: string[]
+  probeDatabase: void
 }

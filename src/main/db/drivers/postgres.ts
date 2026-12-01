@@ -5,7 +5,8 @@
  *
  * - A connection is bound to one *database*, and the tree's top level is that
  *   database's schemas. `SET search_path` moves between them; there is no `USE`
- *   and no way to reach another database without reconnecting.
+ *   and no way to reach another database without reconnecting, which is what
+ *   the database picker above the tree does.
  * - The wire protocol names a result column only by its table OID and attribute
  *   number, where MySQL sends the table name and per-column flags outright. The
  *   catalogue lookups those OIDs need are cached in `tableCache`/`typeCache`,
@@ -67,6 +68,15 @@ const LOST_CONNECTION_CODES = new Set([
   '08003',
   '08006'
 ])
+
+/**
+ * Refusals that name the database rather than the login: invalid_catalog_name
+ * ("does not exist"), insufficient_privilege (no CONNECT) and
+ * invalid_authorization_specification, which is what a pg_hba.conf line scoped
+ * to other databases gives. With no database configured, these move on to the
+ * next candidate instead of failing the connect.
+ */
+const WRONG_DATABASE_CODES = new Set(['3D000', '42501', '28000'])
 
 /** Referential actions, as `pg_constraint` stores them. */
 const FK_ACTIONS: Record<string, string> = {
@@ -205,16 +215,95 @@ export class PostgresDriver implements Driver {
     return result.rows
   }
 
-  /** The database a connection opens; Postgres cannot cross one mid-session. */
-  private get database(): string {
-    return this.ctx.config.database?.trim() || 'postgres'
-  }
+  /**
+   * The database the first connection opened. Every later connection in this
+   * worker goes to the same one: Postgres cannot cross databases mid-session,
+   * and the tree, the per-tab connections and the type caches above must all
+   * agree on which database they describe.
+   */
+  private resolvedDatabase: string | undefined
 
   private get searchPath(): string {
     return this.ctx.currentSchema() || this.ctx.config.defaultSchema || 'public'
   }
 
+  /**
+   * Where to connect, in order. A configured database is the only choice. Left
+   * blank, it goes where psql would — the database named after the user — and
+   * then to `postgres`, which every cluster is created with.
+   */
+  private databaseCandidates(): string[] {
+    const configured = this.ctx.config.database?.trim()
+    if (configured) return [configured]
+    if (this.resolvedDatabase) return [this.resolvedDatabase]
+    const user = this.ctx.config.user?.trim()
+    return [...new Set([user, 'postgres'].filter((name): name is string => !!name))]
+  }
+
+  currentDatabase(): string | undefined {
+    return this.resolvedDatabase
+  }
+
   async open(onLost?: () => void): Promise<DriverConnection> {
+    const client = await this.connectAnywhere()
+
+    const connection = new PostgresConnection(
+      client,
+      (client as unknown as { processID: number }).processID ?? 0,
+      this
+    )
+    // An idle socket dropped by the server must not take the worker down, but it
+    // does have to be recorded so the dead connection is not handed out again.
+    client.on('error', () => {
+      connection.markDead()
+      onLost?.()
+    })
+    client.on('end', () => {
+      connection.markDead()
+      onLost?.()
+    })
+
+    const schema = this.searchPath
+    if (schema) {
+      // Keeping pg_catalog on the path is what lets unqualified calls to
+      // built-in functions keep working after the path is narrowed.
+      await client
+        .query(`SET search_path TO "${schema.replace(/"/g, '""')}", pg_catalog`)
+        .catch(() => undefined)
+    }
+
+    return connection
+  }
+
+  async probeDatabase(database: string): Promise<void> {
+    const client = await this.connectTo(database)
+    await client.end().catch(() => undefined)
+  }
+
+  /** Opens the first candidate database that lets this login in. */
+  private async connectAnywhere(): Promise<pg.Client> {
+    const candidates = this.databaseCandidates()
+    const refusals: string[] = []
+    for (const database of candidates) {
+      try {
+        const client = await this.connectTo(database)
+        this.resolvedDatabase = database
+        return client
+      } catch (err: any) {
+        if (candidates.length === 1 || !WRONG_DATABASE_CODES.has(err?.code)) throw err
+        refusals.push(String(err?.message ?? err))
+      }
+    }
+    const tried = candidates.map((name) => `"${name}"`).join(' or ')
+    const reasons = [...new Set(refusals)].join('; ')
+    throw new Error(
+      `No database is set for this connection, and ${tried} would not open (${reasons}). ` +
+        'Enter the database to use under Edit Connection.'
+    )
+  }
+
+  /** One client, connected to `database`, retrying once on a stale IAM token. */
+  private async connectTo(database: string): Promise<pg.Client> {
     const { config, prefs } = this.ctx
     const tunnel = this.ctx.tunnel()
 
@@ -224,7 +313,7 @@ export class PostgresDriver implements Driver {
         port: tunnel ? tunnel.localPort : config.port || 5432,
         user: config.user,
         password: await this.ctx.password(),
-        database: this.database,
+        database,
         connectionTimeoutMillis: Math.max(1, prefs.connectTimeoutSec) * 1000,
         application_name: 'MySQL Browser',
         types: passthroughTypes,
@@ -253,33 +342,7 @@ export class PostgresDriver implements Driver {
         throw explainTlsError(retryErr, config)
       })
     }
-
-    const connection = new PostgresConnection(
-      client,
-      (client as unknown as { processID: number }).processID ?? 0,
-      this
-    )
-    // An idle socket dropped by the server must not take the worker down, but it
-    // does have to be recorded so the dead connection is not handed out again.
-    client.on('error', () => {
-      connection.markDead()
-      onLost?.()
-    })
-    client.on('end', () => {
-      connection.markDead()
-      onLost?.()
-    })
-
-    const schema = this.searchPath
-    if (schema) {
-      // Keeping pg_catalog on the path is what lets unqualified calls to
-      // built-in functions keep working after the path is narrowed.
-      await client
-        .query(`SET search_path TO "${schema.replace(/"/g, '""')}", pg_catalog`)
-        .catch(() => undefined)
-    }
-
-    return connection
+    return client
   }
 
   async serverVersion(conn: DriverConnection): Promise<string> {
@@ -430,6 +493,23 @@ export class PostgresDriver implements Driver {
   }
 
   // --- catalogue ---------------------------------------------------------
+
+  /**
+   * Leaves out templates, databases that refuse connections and those this
+   * login has no CONNECT on (managed services keep their own, such as RDS's
+   * `rdsadmin`). pg_hba.conf can still refuse one listed here, which is why a
+   * switch probes first.
+   */
+  async listDatabases(conn: DriverConnection): Promise<string[]> {
+    const rows = await this.rows(
+      conn,
+      `SELECT datname FROM pg_database
+        WHERE datallowconn AND NOT datistemplate
+          AND has_database_privilege(datname, 'CONNECT')
+        ORDER BY datname`
+    )
+    return rows.map((row) => String(row[0]))
+  }
 
   async listSchemas(conn: DriverConnection): Promise<SchemaInfo[]> {
     // A LEFT JOIN so an empty schema still shows up in the tree.

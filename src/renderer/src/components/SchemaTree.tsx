@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { ConnTab } from '../store'
-import { useAppStore } from '../store'
+import { databaseSwitchBlocker, useAppStore } from '../store'
 import { useContextMenu, type MenuEntry } from './ui/ContextMenu'
 import {
   ColumnIcon,
@@ -555,6 +555,7 @@ export function SchemaTree({ conn, openTab }: Props): JSX.Element {
 
   return (
     <>
+      {engine === 'postgres' && <DatabasePicker conn={conn} />}
       <div className="sidebar-head">
         <SearchIcon />
         <input
@@ -694,5 +695,42 @@ export function SchemaTree({ conn, openTab }: Props): JSX.Element {
         )}
       </div>
     </>
+  )
+}
+
+/**
+ * A Postgres connection opens one database, so the tree says which and offers
+ * the others. MySQL needs none: its databases are the tree's schemas.
+ */
+function DatabasePicker({ conn }: { conn: ConnTab }): JSX.Element {
+  const switchDatabase = useAppStore((s) => s.switchDatabase)
+  const blocked = databaseSwitchBlocker(conn)
+  const current = conn.switchingTo ?? conn.database
+  const options =
+    current && !conn.databases.includes(current) ? [current, ...conn.databases] : conn.databases
+  const id = `database-${conn.sessionId}`
+
+  return (
+    <div className="sidebar-db">
+      <label htmlFor={id}>Database</label>
+      <select
+        id={id}
+        className="field"
+        value={current}
+        disabled={blocked !== null}
+        title={
+          blocked ??
+          'The database this tab is in. Picking another reconnects the tab to it and makes it the connection’s database.'
+        }
+        onChange={(e) => void switchDatabase(conn.sessionId, e.target.value)}
+      >
+        {!current && <option value="">{conn.status === 'connected' ? '—' : 'Not connected'}</option>}
+        {options.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </div>
   )
 }

@@ -289,6 +289,26 @@ textarea {
   flex: none;
 }
 
+/* Postgres: which database the tree shows, and the way to another. */
+.sidebar-db {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 3px 3px 6px;
+  border-bottom: 1px solid var(--border-light);
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+
+.sidebar-db > .field {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
 .filter-input {
   flex: 1;
   min-width: 0;

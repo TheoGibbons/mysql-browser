@@ -104,8 +104,6 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
   }
 
   const nameInvalid = config.name.trim() === ''
-  // Postgres binds a connection to one database and cannot cross to another.
-  const databaseInvalid = isPostgres && (config.database ?? '').trim() === ''
 
   /** Fills in the fields the save/test paths both need to normalise. */
   const normalised = (id: string): ConnectionConfig => ({
@@ -117,7 +115,7 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
   })
 
   const save = async (): Promise<void> => {
-    if (nameInvalid || databaseInvalid || saving) return
+    if (nameInvalid || saving) return
     setSaving(true)
     try {
       const toSave: ConnectionConfig = {
@@ -148,9 +146,14 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
     setTestResult(null)
     try {
       const result = await window.api.connections.test(normalised(config.id || 'test'), testId)
+      // Left blank, the database is chosen on connect — so say which it was,
+      // first, where the message is not cut short.
       setTestResult({
         tone: 'ok',
-        message: `Connected to ${serverName} ${result.serverVersion} in ${result.latencyMs} ms.`
+        message:
+          isPostgres && result.database
+            ? `Connected to database ${result.database} (${serverName} ${result.serverVersion}, ${result.latencyMs} ms).`
+            : `Connected to ${serverName} ${result.serverVersion} in ${result.latencyMs} ms.`
       })
     } catch (err) {
       setTestResult({
@@ -227,7 +230,7 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
           <button
             className="btn primary"
             onClick={save}
-            disabled={nameInvalid || databaseInvalid || saving}
+            disabled={nameInvalid || saving}
           >
             OK
           </button>
@@ -433,14 +436,14 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
             <>
               <label>Database:</label>
               <input
-                className={`field${databaseInvalid ? ' invalid' : ''}`}
-                placeholder="postgres"
+                className="field"
+                placeholder="Optional"
                 value={config.database ?? ''}
                 onChange={(e) => patch({ database: e.target.value })}
               />
               <span className="hint">
-                PostgreSQL binds a connection to one database and cannot reach another without
-                reconnecting, so this is required. The tree then lists that database&apos;s schemas.
+                Blank opens the database named after the user, else postgres. Once connected,
+                pick another above the tables. Set it if only one database will let you in.
               </span>
             </>
           )}

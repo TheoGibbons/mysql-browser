@@ -111,6 +111,17 @@ export interface Driver {
    */
   checkStatement?(conn: DriverConnection, sql: string): Promise<StatementCheck>
 
+  // --- databases (Postgres only) -----------------------------------------
+  // A Postgres connection opens one database and cannot leave it, so the tree
+  // picks one with these. MySQL lists its databases as schemas instead.
+
+  /** The database connections open in, once the first has opened. */
+  currentDatabase?(): string | undefined
+  /** Databases this login may open, by name. */
+  listDatabases?(conn: DriverConnection): Promise<string[]>
+  /** Opens and closes one connection to `database`, proving a switch to it would work. */
+  probeDatabase?(database: string): Promise<void>
+
   // --- catalogue ---------------------------------------------------------
   listSchemas(conn: DriverConnection): Promise<SchemaInfo[]>
   tableColumns(conn: DriverConnection, schema: string, table: string): Promise<string[]>

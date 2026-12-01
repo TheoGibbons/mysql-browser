@@ -153,7 +153,7 @@ function reopenControl(): Promise<void> {
   return controlReopen
 }
 
-async function connect(): Promise<{ serverVersion: string }> {
+async function connect(): Promise<{ serverVersion: string; database?: string }> {
   emit({ event: 'status', status: 'connecting' })
 
   if (config.method === 'ssh') {
@@ -165,7 +165,7 @@ async function connect(): Promise<{ serverVersion: string }> {
 
   startKeepAlive()
   emit({ event: 'status', status: 'connected', serverVersion })
-  return { serverVersion }
+  return { serverVersion, database: driver.currentDatabase?.() }
 }
 
 async function disconnect(): Promise<void> {
@@ -545,7 +545,11 @@ async function withControl<T>(run: (conn: DriverConnection) => Promise<T>): Prom
   }
 }
 
-async function testConnection(): Promise<{ serverVersion: string; latencyMs: number }> {
+async function testConnection(): Promise<{
+  serverVersion: string
+  latencyMs: number
+  database?: string
+}> {
   const started = Date.now()
   let temporaryTunnel = false
   try {
@@ -556,7 +560,11 @@ async function testConnection(): Promise<{ serverVersion: string; latencyMs: num
     const conn = await driver.open()
     try {
       const version = await driver.serverVersion(conn)
-      return { serverVersion: version, latencyMs: Date.now() - started }
+      return {
+        serverVersion: version,
+        latencyMs: Date.now() - started,
+        database: driver.currentDatabase?.()
+      }
     } finally {
       await conn.end().catch(() => undefined)
     }
@@ -566,6 +574,17 @@ async function testConnection(): Promise<{ serverVersion: string; latencyMs: num
       tunnel = null
     }
   }
+}
+
+/**
+ * Opens one connection to another database through this session's tunnel and
+ * credentials, then closes it. The picker runs this before reconnecting, so a
+ * database pg_hba.conf or a pooler turns away leaves the session as it was.
+ */
+async function probeDatabase(database: string): Promise<void> {
+  if (!driver.probeDatabase) throw new Error('This server has no databases to switch between.')
+  if (closed || !control) throw new Error('Not connected')
+  await driver.probeDatabase(database)
 }
 
 // ---------------------------------------------------------------------------
@@ -600,6 +619,12 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       return withControl((c) => driver.createStatement(c, req.kind, req.schema, req.table))
     case 'charsets':
       return withControl((c) => driver.charsets(c))
+    case 'listDatabases': {
+      const list = driver.listDatabases
+      return list ? withControl((c) => list.call(driver, c)) : Promise.resolve([])
+    }
+    case 'probeDatabase':
+      return probeDatabase(req.database)
     case 'setPrefs':
       prefs = req.prefs
       startKeepAlive()

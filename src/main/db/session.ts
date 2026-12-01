@@ -49,7 +49,7 @@ export class Session {
   private readonly pending = new Map<number, Pending>()
   private nextId = 1
   private terminated = false
-  private reconnecting: Promise<{ serverVersion: string }> | null = null
+  private reconnecting: Promise<WorkerResults['connect']> | null = null
 
   status: SessionStatus = 'offline'
   statusMessage: string | undefined
@@ -139,7 +139,7 @@ export class Session {
 
   // --- lifecycle ---------------------------------------------------------
 
-  async connect(): Promise<{ serverVersion: string }> {
+  async connect(): Promise<WorkerResults['connect']> {
     this.status = 'connecting'
     this.events.onStatus('connecting')
     try {
@@ -156,7 +156,7 @@ export class Session {
    * Tears the worker down and starts a fresh one. Concurrent callers — several
    * query tabs noticing the drop at once — share a single attempt.
    */
-  reconnect(config?: ConnectionConfig, prefs?: Preferences): Promise<{ serverVersion: string }> {
+  reconnect(config?: ConnectionConfig, prefs?: Preferences): Promise<WorkerResults['connect']> {
     if (config) this.config = config
     if (prefs) this.prefs = prefs
     if (this.reconnecting) return this.reconnecting
@@ -269,6 +269,14 @@ export class Session {
   charsets() {
     return this.send<'charsets'>({ type: 'charsets' })
   }
+
+  listDatabases() {
+    return this.send<'listDatabases'>({ type: 'listDatabases' })
+  }
+
+  probeDatabase(database: string) {
+    return this.send<'probeDatabase'>({ type: 'probeDatabase', database })
+  }
 }
 
 /** Raised when a test is stopped by the user rather than by the server. */
@@ -282,7 +290,7 @@ export const TEST_CANCELLED = 'Test cancelled.'
 export function testConnection(
   config: ConnectionConfig,
   prefs: Preferences
-): { promise: Promise<{ serverVersion: string; latencyMs: number }>; cancel: () => void } {
+): { promise: Promise<WorkerResults['test']>; cancel: () => void } {
   const session = new Session('test', config, prefs, {
     onStatus: () => undefined,
     onLog: () => undefined

@@ -28,7 +28,11 @@ export interface ConnectionConfig {
   user: string
   /** Not used by `iam`, which generates a token instead. */
   password?: string
-  /** Postgres only — the database to connect to. MySQL gets this from `defaultSchema`. */
+  /**
+   * Postgres only — the database to connect to. Blank means the one named after
+   * the user, else `postgres`; picking a database in the tree saves it here.
+   * MySQL gets this from `defaultSchema`.
+   */
   database?: string
   defaultSchema?: string
 
@@ -548,6 +552,8 @@ export interface SessionMeta {
   showSystemSchemas: boolean
   schemas: SchemaInfo[]
   schemasFetchedAt: number
+  /** Postgres: the database `schemas` was read from, shown in the tree while offline. */
+  database?: string
   layout: SessionLayout
 }
 
