@@ -16,7 +16,8 @@ import type {
   Preferences,
   SchemaInfo,
   StatementCheck,
-  TableDefinition
+  TableDefinition,
+  TableSize
 } from '@shared/types'
 import type { Tunnel } from './tunnel'
 
@@ -126,6 +127,11 @@ export interface Driver {
   listSchemas(conn: DriverConnection): Promise<SchemaInfo[]>
   tableColumns(conn: DriverConnection, schema: string, table: string): Promise<string[]>
   schemaColumns(conn: DriverConnection, schema: string): Promise<Record<string, string[]>>
+  /**
+   * Table name -> size, for one schema. Kept apart from listSchemas and asked
+   * for only on demand: reading sizes costs the server far more than names do.
+   */
+  tableSizes(conn: DriverConnection, schema: string): Promise<Record<string, TableSize>>
   tableDefinition(conn: DriverConnection, schema: string, table: string): Promise<TableDefinition>
   createStatement(
     conn: DriverConnection,

@@ -262,6 +262,10 @@ export class Session {
     return this.send<'schemaColumns'>({ type: 'schemaColumns', schema })
   }
 
+  tableSizes(schema: string) {
+    return this.send<'tableSizes'>({ type: 'tableSizes', schema })
+  }
+
   createStatement(kind: 'table' | 'schema', schema: string, table?: string) {
     return this.send<'createStatement'>({ type: 'createStatement', kind, schema, table })
   }

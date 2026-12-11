@@ -7,7 +7,8 @@ import type {
   SchemaInfo,
   SessionStatus,
   StatementCheck,
-  TableDefinition
+  TableDefinition,
+  TableSize
 } from './types'
 
 export interface WorkerInit {
@@ -27,6 +28,7 @@ export type WorkerRequest =
   | { id: number; type: 'tableDefinition'; schema: string; table: string }
   | { id: number; type: 'tableColumns'; schema: string; table: string }
   | { id: number; type: 'schemaColumns'; schema: string }
+  | { id: number; type: 'tableSizes'; schema: string }
   | { id: number; type: 'createStatement'; kind: 'table' | 'schema'; schema: string; table?: string }
   | { id: number; type: 'setPrefs'; prefs: Preferences }
   | { id: number; type: 'charsets' }
@@ -74,6 +76,8 @@ export interface WorkerResults {
   tableColumns: string[]
   /** table name -> column names, for the whole schema. Feeds code completion. */
   schemaColumns: Record<string, string[]>
+  /** table name -> size on disk, for the tables of one schema. */
+  tableSizes: Record<string, TableSize>
   createStatement: string
   setPrefs: void
   charsets: { charset: string; collations: string[] }[]

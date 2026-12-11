@@ -2022,6 +2022,15 @@ table.editgrid input[type='checkbox'] {
   margin: 0 2px 0 0;
 }
 
+.tree-size {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .link-btn {
   border: none;
   background: none;

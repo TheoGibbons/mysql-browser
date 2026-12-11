@@ -615,6 +615,8 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       return withControl((c) => driver.tableColumns(c, req.schema, req.table))
     case 'schemaColumns':
       return withControl((c) => driver.schemaColumns(c, req.schema))
+    case 'tableSizes':
+      return withControl((c) => driver.tableSizes(c, req.schema))
     case 'createStatement':
       return withControl((c) => driver.createStatement(c, req.kind, req.schema, req.table))
     case 'charsets':

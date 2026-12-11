@@ -22,7 +22,8 @@ import type {
   ForeignKeyInfo,
   IndexInfo,
   SchemaInfo,
-  TableDefinition
+  TableDefinition,
+  TableSize
 } from '@shared/types'
 import type { Driver, DriverConnection, DriverContext, RawResult } from '../driver'
 import { pgCreateTable } from '@shared/pgDdl'
@@ -562,6 +563,28 @@ export class PostgresDriver implements Driver {
     for (const r of rows) {
       const table = String(r[0])
       ;(out[table] ??= []).push(String(r[1]))
+    }
+    return out
+  }
+
+  /**
+   * Plain tables only. A partitioned table holds no rows itself, and its
+   * partitions are listed, ticked and sized as tables of their own.
+   */
+  async tableSizes(conn: DriverConnection, schema: string): Promise<Record<string, TableSize>> {
+    const rows = await this.rows(
+      conn,
+      `SELECT c.relname, pg_table_size(c.oid), pg_indexes_size(c.oid)
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND c.relkind = 'r'`,
+      [schema]
+    )
+    const out: Record<string, TableSize> = {}
+    for (const r of rows) {
+      // NULL when the table was dropped between the catalogue read and the size.
+      if (r[1] === null) continue
+      out[String(r[0])] = { data: Number(r[1]), index: Number(r[2] ?? 0) }
     }
     return out
   }

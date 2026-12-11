@@ -9,7 +9,8 @@ import type {
   IndexInfo,
   SchemaInfo,
   StatementCheck,
-  TableDefinition
+  TableDefinition,
+  TableSize
 } from '@shared/types'
 import { mysqlDialect, qualify } from '@shared/dialect'
 import type { Driver, DriverConnection, DriverContext, RawResult } from '../driver'
@@ -472,6 +473,27 @@ export class MysqlDriver implements Driver {
     for (const r of result.rows) {
       const table = String(r[0])
       ;(out[table] ??= []).push(String(r[1]))
+    }
+    return out
+  }
+
+  /**
+   * The schema filter matters: MySQL 5.7 and MariaDB open a table to report its
+   * size, so asking for the whole server at once would open every table on it.
+   * MySQL 8 serves these from cached statistics, up to a day old by default.
+   */
+  async tableSizes(conn: DriverConnection, schema: string): Promise<Record<string, TableSize>> {
+    const result = await conn.query(
+      `SELECT TABLE_NAME, DATA_LENGTH, INDEX_LENGTH
+         FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = ? AND TABLE_TYPE <> 'VIEW'`,
+      [schema]
+    )
+    const out: Record<string, TableSize> = {}
+    for (const r of result.rows) {
+      // NULL when the engine cannot say, as for a table it failed to open.
+      if (r[1] === null) continue
+      out[String(r[0])] = { data: Number(r[1]), index: Number(r[2] ?? 0) }
     }
     return out
   }

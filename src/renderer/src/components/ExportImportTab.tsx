@@ -98,6 +98,7 @@ export function ExportImportTab({ conn, tab }: Props): JSX.Element {
   const updateTab = useAppStore((s) => s.updateTab)
   const pushHistory = useAppStore((s) => s.pushHistory)
   const refreshSchemas = useAppStore((s) => s.refreshSchemas)
+  const loadTableSizes = useAppStore((s) => s.loadTableSizes)
   const setLayout = useAppStore((s) => s.setLayout)
   const persistMeta = useAppStore((s) => s.persistMeta)
 
@@ -809,6 +810,8 @@ export function ExportImportTab({ conn, tab }: Props): JSX.Element {
               schemas={conn.schemas}
               selection={state.selection}
               onChange={(selection) => patch({ selection, seeded: true })}
+              sizes={conn.tableSizes}
+              onNeedSizes={(schema) => void loadTableSizes(conn.sessionId, schema)}
               showSystem={state.showSystemSchemas}
               onShowSystem={(showSystemSchemas) => patch({ showSystemSchemas })}
               loading={conn.schemasLoading}

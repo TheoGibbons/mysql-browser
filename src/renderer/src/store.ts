@@ -13,6 +13,7 @@ import {
   type SessionLayout,
   type SessionStatus,
   type TabKind,
+  type TableSize,
   type ToolRunEvent,
   type ToolSettings
 } from '@shared/types'
@@ -48,6 +49,11 @@ export interface ConnTab {
   schemasLoading: boolean
   /** `schema.table` -> column names, for code completion and copy templates. */
   columnsCache: Record<string, string[]>
+  /**
+   * schema -> table -> size, filled one schema at a time as the export list
+   * opens it. Never saved: sizes go stale, and refreshing the schemas clears it.
+   */
+  tableSizes: Record<string, Record<string, TableSize>>
   expanded: Record<string, boolean>
   activeSchema: string | null
   /** Selected object keys in the schema tree. */
@@ -105,6 +111,7 @@ function inDatabase(tab: ConnTab, database: string): ConnTab {
     schemas: [],
     schemasFetchedAt: 0,
     columnsCache: {},
+    tableSizes: {},
     expanded: {},
     activeSchema: tab.config.defaultSchema || null,
     selectedNodes: [],
@@ -147,6 +154,7 @@ interface AppState {
    */
   switchDatabase(sessionId: string, database: string): Promise<void>
   loadSchemaColumns(sessionId: string, schema: string): Promise<void>
+  loadTableSizes(sessionId: string, schema: string): Promise<void>
   toggleExpanded(sessionId: string, key: string): void
   setSchemaFilter(sessionId: string, filter: string): void
   setSelectedNodes(sessionId: string, keys: string[], anchor?: string | null): void
@@ -220,6 +228,9 @@ const annotateStops = new Set<string>()
 
 /** `sessionId schema` keys whose column fetch is already in flight. */
 const columnsInflight = new Set<string>()
+
+/** The same, for table sizes. */
+const sizesInflight = new Set<string>()
 
 /**
  * Whether the IPC event handlers are already attached. They belong to the
@@ -354,6 +365,7 @@ export const useAppStore = create<AppState>((set, get) => {
         schemasFetchedAt: 0,
         schemasLoading: false,
         columnsCache: {},
+        tableSizes: {},
         expanded: {},
         activeSchema: config.defaultSchema || null,
         selectedNodes: [],
@@ -527,7 +539,8 @@ export const useAppStore = create<AppState>((set, get) => {
           ...t,
           schemas,
           schemasFetchedAt: Date.now(),
-          schemasLoading: false
+          schemasLoading: false,
+          tableSizes: {}
         }))
         void get().persistMeta(sessionId)
       } catch (err) {
@@ -647,6 +660,29 @@ export const useAppStore = create<AppState>((set, get) => {
       } finally {
         columnsInflight.delete(inflightKey)
       }
+    },
+
+    async loadTableSizes(sessionId, schema) {
+      const tab = conn(sessionId)
+      if (!tab || tab.status !== 'connected' || tab.tableSizes[schema]) return
+      const inflightKey = `${sessionId}\u0000${schema}`
+      if (sizesInflight.has(inflightKey)) return
+      sizesInflight.add(inflightKey)
+      const { database } = tab
+      let sizes: Record<string, TableSize> = {}
+      try {
+        sizes = await window.api.session.tableSizes(sessionId, schema)
+      } catch {
+        // Sizes are a nicety. The empty entry stops the list asking again on
+        // every render; refreshing the schemas clears it for another try.
+      } finally {
+        sizesInflight.delete(inflightKey)
+      }
+      // A Postgres tab that switched database meanwhile may have a schema of
+      // the same name, and these sizes are not its.
+      patchConn(sessionId, (t) =>
+        t.database === database ? { ...t, tableSizes: { ...t.tableSizes, [schema]: sizes } } : t
+      )
     },
 
     toggleExpanded(sessionId, key) {

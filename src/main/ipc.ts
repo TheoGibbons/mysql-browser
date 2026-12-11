@@ -227,6 +227,9 @@ export function registerIpc(): void {
   handle('session:schemaColumns', (sessionId: string, schema: string) =>
     requireSession(sessionId).schemaColumns(schema)
   )
+  handle('session:tableSizes', (sessionId: string, schema: string) =>
+    requireSession(sessionId).tableSizes(schema)
+  )
   handle(
     'session:createStatement',
     (sessionId: string, kind: 'table' | 'schema', schema: string, table?: string) =>

@@ -229,6 +229,15 @@ export interface SchemaInfo {
   tables: TableInfo[]
 }
 
+/**
+ * A table's size on disk in bytes, as the server's own statistics put it, so an
+ * estimate. Views have no storage of their own and are never given one.
+ */
+export interface TableSize {
+  data: number
+  index: number
+}
+
 export interface ColumnInfo {
   name: string
   dataType: string

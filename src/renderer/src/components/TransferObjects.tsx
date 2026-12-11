@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { SchemaInfo } from '@shared/types'
+import type { SchemaInfo, TableSize } from '@shared/types'
 import { isSystemSchema } from '../lib/systemSchemas'
+import { formatBytes } from '../store'
 import { RefreshIcon, SchemaIcon, SearchIcon, TableIcon, ViewIcon } from './ui/Icons'
 
 interface Props {
@@ -8,6 +9,10 @@ interface Props {
   /** Ticked tables per schema; a schema absent from the map is not exported. */
   selection: Record<string, string[]>
   onChange(selection: Record<string, string[]>): void
+  /** schema -> table -> size, for the schemas whose sizes have been read. */
+  sizes: Record<string, Record<string, TableSize>>
+  /** Asks for one schema's sizes. Called when that schema is opened in the list. */
+  onNeedSizes(schema: string): void
   showSystem: boolean
   onShowSystem(next: boolean): void
   loading: boolean
@@ -44,6 +49,13 @@ function TriCheck({
   )
 }
 
+/** Sizes come from the server's statistics, so the tooltip says they are estimates. */
+function sizeTitle(size: TableSize): string {
+  const data = formatBytes(size.data)
+  const index = formatBytes(size.index)
+  return `Data ${data} + indexes ${index}, as the server estimates them`
+}
+
 /**
  * The schema/table picker shared by both export tabs. The selection is stored as
  * "ticked tables per schema" rather than as a flat list, because that is exactly
@@ -54,6 +66,8 @@ export function TransferObjects({
   schemas,
   selection,
   onChange,
+  sizes,
+  onNeedSizes,
   showSystem,
   onShowSystem,
   loading,
@@ -63,6 +77,19 @@ export function TransferObjects({
 }: Props): JSX.Element {
   const [filter, setFilter] = useState('')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+
+  // Sizes are read a schema at a time, and only for a schema opened by hand:
+  // reading them costs the server more than names do, and a filter can open
+  // dozens of schemas with one keystroke. A refresh empties `sizes`, so any
+  // schema still open asks again.
+  useEffect(() => {
+    if (!canRefresh) return
+    for (const [name, open] of Object.entries(expanded)) {
+      if (open && !sizes[name]) onNeedSizes(name)
+    }
+    // onNeedSizes is a fresh closure every render; the store dedupes calls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded, sizes, canRefresh])
 
   const listed = useMemo(
     () => (showSystem ? schemas : schemas.filter((s) => !isSystemSchema(s.name))),
@@ -175,6 +202,11 @@ export function TransferObjects({
             const tickedSet = new Set(ticked ?? [])
             const allTicked =
               ticked !== undefined && schema.tables.every((t) => tickedSet.has(t.name))
+            const schemaSizes = sizes[schema.name]
+            // Every table in the schema, not just those the filter shows.
+            const sized = schemaSizes ? Object.values(schemaSizes) : []
+            const schemaTotal =
+              sized.length > 0 ? sized.reduce((sum, s) => sum + s.data + s.index, 0) : null
 
             return (
               <div key={schema.name}>
@@ -202,29 +234,45 @@ export function TransferObjects({
                   <span className="hint" style={{ marginLeft: 6 }}>
                     {ticked ? `${ticked.length}/${schema.tables.length}` : schema.tables.length}
                   </span>
+                  {schemaTotal !== null && (
+                    <span
+                      className="tree-size"
+                      title="Every table in the schema, data and indexes, as the server estimates them"
+                    >
+                      {formatBytes(schemaTotal)}
+                    </span>
+                  )}
                 </div>
 
                 {isOpen &&
-                  schema.tables.map((table) => (
-                    <div
-                      key={table.name}
-                      className="tree-node"
-                      style={{ paddingLeft: 18 }}
-                      onClick={() => setTable(schema, table.name, !tickedSet.has(table.name))}
-                    >
-                      <span className="tree-twisty" />
-                      <TriCheck
-                        checked={tickedSet.has(table.name)}
-                        indeterminate={false}
-                        disabled={disabled}
-                        onChange={(next) => setTable(schema, table.name, next)}
-                      />
-                      <span className="tree-icon">
-                        {table.type === 'view' ? <ViewIcon /> : <TableIcon />}
-                      </span>
-                      <span className="tree-label">{table.name}</span>
-                    </div>
-                  ))}
+                  schema.tables.map((table) => {
+                    const size = schemaSizes?.[table.name]
+                    return (
+                      <div
+                        key={table.name}
+                        className="tree-node"
+                        style={{ paddingLeft: 18 }}
+                        onClick={() => setTable(schema, table.name, !tickedSet.has(table.name))}
+                      >
+                        <span className="tree-twisty" />
+                        <TriCheck
+                          checked={tickedSet.has(table.name)}
+                          indeterminate={false}
+                          disabled={disabled}
+                          onChange={(next) => setTable(schema, table.name, next)}
+                        />
+                        <span className="tree-icon">
+                          {table.type === 'view' ? <ViewIcon /> : <TableIcon />}
+                        </span>
+                        <span className="tree-label">{table.name}</span>
+                        {size && (
+                          <span className="tree-size" title={sizeTitle(size)}>
+                            {formatBytes(size.data + size.index)}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
               </div>
             )
           })

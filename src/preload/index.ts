@@ -14,6 +14,7 @@ import type {
   SessionStatusEvent,
   StatementCheck,
   TableDefinition,
+  TableSize,
   ToolRunEvent,
   ToolSettings,
   UpdateState
@@ -133,6 +134,8 @@ const api = {
       call<string[]>('session:tableColumns', sessionId, schema, table),
     schemaColumns: (sessionId: string, schema: string) =>
       call<Record<string, string[]>>('session:schemaColumns', sessionId, schema),
+    tableSizes: (sessionId: string, schema: string) =>
+      call<Record<string, TableSize>>('session:tableSizes', sessionId, schema),
     createStatement: (sessionId: string, kind: 'table' | 'schema', schema: string, table?: string) =>
       call<string>('session:createStatement', sessionId, kind, schema, table),
     charsets: (sessionId: string) =>
