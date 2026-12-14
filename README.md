@@ -251,7 +251,7 @@ static page served by nginx, with no build step.
 | --- | --- |
 | Connections home page | `renderer/src/components/HomePage.tsx` |
 | Add/edit connection (TCP / SSH / IAM) | `components/ConnectionDialog.tsx` |
-| Preferences (global + per-connection) | `components/PreferencesDialog.tsx` |
+| Preferences (per connection) | `components/PreferencesDialog.tsx` |
 | Schema tree + context menus | `components/SchemaTree.tsx` |
 | SQL editor | `components/QueryEditor.tsx` |
 | Result grid (edit/apply/revert) | `components/ResultsGrid.tsx` + `lib/grid.ts` |
@@ -278,7 +278,6 @@ Under Electron's `userData`:
 
 - `connections.json` — saved connections; passwords/SSH secrets encrypted at
   rest with Windows DPAPI (`safeStorage`).
-- `preferences.json` — global preferences.
 - `sessions/<connectionId>/meta.json` — schema cache, open-tab order, layout.
 - `sessions/<connectionId>/tabs/*.json` — **one file per tab**, including its
   result grid. Restored when the connection is next opened (works offline).

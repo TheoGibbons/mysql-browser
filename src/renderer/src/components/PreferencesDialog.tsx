@@ -1,11 +1,16 @@
 import { useState } from 'react'
-import { DEFAULT_PREFERENCES, type ConnectionConfig, type Preferences } from '@shared/types'
+import {
+  DEFAULT_PREFERENCES,
+  connectionPreferences,
+  type ConnectionConfig,
+  type Preferences
+} from '@shared/types'
 import { Modal } from './ui/Modal'
 import { useAppStore } from '../store'
 
 interface Props {
-  /** When set, edits become overrides stored on that connection. */
-  connection?: ConnectionConfig
+  /** Edits are stored on this connection as overrides of the defaults. */
+  connection: ConnectionConfig
   onClose(): void
 }
 
@@ -39,14 +44,9 @@ function NumberField({ label, value, onChange, hint, min = 0, suffix }: NumberFi
 }
 
 export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
-  const globalPrefs = useAppStore((s) => s.prefs)
-  const savePrefs = useAppStore((s) => s.setPrefs)
   const setConnections = useAppStore((s) => s.setConnections)
 
-  const [prefs, setPrefs] = useState<Preferences>(() => ({
-    ...globalPrefs,
-    ...(connection?.prefs ?? {})
-  }))
+  const [prefs, setPrefs] = useState<Preferences>(() => connectionPreferences(connection))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -56,18 +56,16 @@ export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
     setSaving(true)
     setError(null)
     try {
-      if (connection) {
-        // Persist only the values that differ from global, so later global
-        // changes still flow through.
-        const overrides: Partial<Preferences> = {}
-        for (const key of Object.keys(prefs) as (keyof Preferences)[]) {
-          if (prefs[key] !== globalPrefs[key]) (overrides as any)[key] = prefs[key]
-        }
-        const next = await window.api.connections.save({ ...connection, prefs: overrides })
-        setConnections(next)
-      } else {
-        await savePrefs(prefs)
+      // Store only the values that differ from the defaults, so a later change
+      // to a default still reaches this connection. Going by the defaults' keys
+      // also drops any stored key that is no longer a preference.
+      const overrides: Partial<Preferences> = {}
+      for (const key of Object.keys(DEFAULT_PREFERENCES) as (keyof Preferences)[]) {
+        if (prefs[key] !== DEFAULT_PREFERENCES[key]) overrides[key] = prefs[key]
       }
+      // Saving also hands the new values to this connection's open tabs.
+      const next = await window.api.connections.save({ ...connection, prefs: overrides })
+      setConnections(next)
       onClose()
     } catch (err) {
       setError((err as Error).message)
@@ -78,7 +76,7 @@ export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
 
   return (
     <Modal
-      title={connection ? `Preferences — ${connection.name}` : 'Preferences'}
+      title={`Preferences — ${connection.name}`}
       width={700}
       onClose={onClose}
       footer={
@@ -105,11 +103,9 @@ export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
         </>
       }
     >
-      {connection && (
-        <div className="banner info" style={{ marginBottom: 10, borderRadius: 3 }}>
-          These settings only apply to <strong>{connection.name}</strong>
-        </div>
-      )}
+      <div className="banner info" style={{ marginBottom: 10, borderRadius: 3 }}>
+        These settings only apply to <strong>{connection.name}</strong>
+      </div>
 
       <fieldset className="group">
         <legend>General</legend>
@@ -126,12 +122,12 @@ export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
             value={prefs.maxTabSizeToSave}
             onChange={(v) => patch({ maxTabSizeToSave: v })}
             suffix="characters"
-            hint="Tabs larger than this are saved without their result grid."
+            hint="SQL longer than this is cut off when the tab is saved. Results with more cells (rows × columns) than this are saved without their result grid."
           />
         </div>
       </fieldset>
 
-      <fieldset className="group">
+      <fieldset className="group" style={{ marginBottom: 0 }}>
         <legend>Database Session</legend>
         <div className="prefs-grid">
           <NumberField
@@ -154,19 +150,6 @@ export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
             onChange={(v) => patch({ connectTimeoutSec: v })}
             suffix="seconds"
             hint="Maximum time to wait before a connection attempt is aborted."
-          />
-        </div>
-      </fieldset>
-
-      <fieldset className="group" style={{ marginBottom: 0 }}>
-        <legend>Migration</legend>
-        <div className="prefs-grid">
-          <NumberField
-            label="Migration connection timeout:"
-            value={prefs.migrationConnectionTimeoutSec}
-            onChange={(v) => patch({ migrationConnectionTimeoutSec: v })}
-            suffix="seconds"
-            hint="Maximum time to wait when connecting during a migration."
           />
         </div>
       </fieldset>

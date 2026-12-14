@@ -225,6 +225,11 @@ export class Session {
     this.config = config
   }
 
+  /** The saved connection this tab was opened from. */
+  get connectionId(): string {
+    return this.config.id
+  }
+
   get isConnected(): boolean {
     return this.status === 'connected'
   }

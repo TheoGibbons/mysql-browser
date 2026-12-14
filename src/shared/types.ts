@@ -58,7 +58,7 @@ export interface ConnectionConfig {
    */
   sslCaFile?: string
 
-  /** Per-connection preference overrides. Unset keys fall back to the global prefs. */
+  /** Per-connection preference overrides. Unset keys fall back to `DEFAULT_PREFERENCES`. */
   prefs?: Partial<Preferences>
 
   /**
@@ -132,16 +132,18 @@ export interface ConnectionSecretsEnvelope {
   data: string
 }
 
+/**
+ * Preferences are per connection: each connection stores only the values it
+ * changed (`ConnectionConfig.prefs`), and everything else is the default.
+ */
 export interface Preferences {
   // General
   autoSaveIntervalSec: number
   maxTabSizeToSave: number
-  // MySQL Session
+  // Database session
   keepAliveIntervalSec: number
   readTimeoutSec: number
   connectTimeoutSec: number
-  // Migration
-  migrationConnectionTimeoutSec: number
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -149,8 +151,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   maxTabSizeToSave: 1000000,
   keepAliveIntervalSec: 600,
   readTimeoutSec: 30,
-  connectTimeoutSec: 60,
-  migrationConnectionTimeoutSec: 60
+  connectTimeoutSec: 60
+}
+
+/** A connection's preferences: the defaults, with its own overrides on top. */
+export function connectionPreferences(config: Pick<ConnectionConfig, 'prefs'>): Preferences {
+  return { ...DEFAULT_PREFERENCES, ...(config.prefs ?? {}) }
 }
 
 // ---------------------------------------------------------------------------

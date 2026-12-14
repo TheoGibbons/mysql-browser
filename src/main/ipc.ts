@@ -5,13 +5,12 @@ import type {
   ConnectionConfig,
   ConnectionGroup,
   IpcResult,
-  Preferences,
   QueryTabState,
   SessionMeta,
   ToolName,
   ToolSettings
 } from '@shared/types'
-import { TOOL_SETTING_KEYS } from '@shared/types'
+import { TOOL_SETTING_KEYS, connectionPreferences } from '@shared/types'
 import { Session, testConnection } from './db/session'
 import * as store from './store'
 import {
@@ -59,16 +58,10 @@ function handle<T>(channel: string, fn: (...args: any[]) => Promise<T> | T): voi
   ipcMain.handle(channel, (_event, ...args) => envelope(() => fn(...args)))
 }
 
-/** Merges global preferences with the connection's own overrides. */
-async function effectivePrefs(config: ConnectionConfig): Promise<Preferences> {
-  const global = await store.getPreferences()
-  return { ...global, ...(config.prefs ?? {}) }
-}
-
 /** Closes every open session belonging to a connection that is about to vanish. */
 async function closeSessionsFor(connectionId: string): Promise<void> {
   for (const [sessionId, session] of [...sessions]) {
-    if (session['config']?.id === connectionId) {
+    if (session.connectionId === connectionId) {
       await session.close()
       sessions.delete(sessionId)
     }
@@ -85,7 +78,15 @@ export function registerIpc(): void {
   // --- connections -------------------------------------------------------
 
   handle('connections:list', () => store.listConnections())
-  handle('connections:save', (config: ConnectionConfig) => store.saveConnection(config))
+  handle('connections:save', async (config: ConnectionConfig) => {
+    const saved = await store.saveConnection(config)
+    // Open tabs pick up edited preferences straight away, not on their next reconnect.
+    const prefs = connectionPreferences(config)
+    for (const session of sessions.values()) {
+      if (session.connectionId === config.id) session.setPreferences(prefs)
+    }
+    return saved
+  })
   handle('connections:delete', async (id: string) => {
     await closeSessionsFor(id)
     return store.deleteConnection(id)
@@ -95,7 +96,7 @@ export function registerIpc(): void {
     const entry: { cancel?: () => void; cancelled: boolean } = { cancelled: false }
     runningTests.set(testId, entry)
     try {
-      const test = testConnection(config, await effectivePrefs(config))
+      const test = testConnection(config, connectionPreferences(config))
       entry.cancel = test.cancel
       if (entry.cancelled) test.cancel()
       return await test.promise
@@ -133,15 +134,6 @@ export function registerIpc(): void {
     return store.deleteGroup(id)
   })
 
-  // --- preferences -------------------------------------------------------
-
-  handle('prefs:get', () => store.getPreferences())
-  handle('prefs:set', async (prefs: Preferences) => {
-    const saved = await store.setPreferences(prefs)
-    for (const session of sessions.values()) session.setPreferences(saved)
-    return saved
-  })
-
   // --- external tools (Data Export / Data Import) ------------------------
 
   handle('tools:get', async () => {
@@ -160,7 +152,7 @@ export function registerIpc(): void {
   handle('tools:version', (toolPath: string) => toolVersion(toolPath))
 
   handle('tools:run', async (runId: string, config: ConnectionConfig, request: ToolRunRequest) => {
-    await runTool(runId, config, request, await effectivePrefs(config), (event) =>
+    await runTool(runId, config, request, connectionPreferences(config), (event) =>
       broadcast('tools:event', event)
     )
   })
@@ -174,7 +166,7 @@ export function registerIpc(): void {
       existing.setConfig(config)
       return { status: existing.status, serverVersion: existing.serverVersion }
     }
-    const session = new Session(sessionId, config, await effectivePrefs(config), {
+    const session = new Session(sessionId, config, connectionPreferences(config), {
       onStatus: (status, message, serverVersion) =>
         broadcast('session:status', { sessionId, status, message, serverVersion }),
       onLog: (level, message) => broadcast('session:log', { sessionId, level, message })
@@ -186,7 +178,7 @@ export function registerIpc(): void {
   handle('session:connect', async (sessionId: string) => requireSession(sessionId).connect())
 
   handle('session:reconnect', async (sessionId: string, config: ConnectionConfig) =>
-    requireSession(sessionId).reconnect(config, await effectivePrefs(config))
+    requireSession(sessionId).reconnect(config, connectionPreferences(config))
   )
 
   handle('session:close', async (sessionId: string) => {
@@ -247,7 +239,7 @@ export function registerIpc(): void {
   handle('storage:meta:set', (meta: SessionMeta) => store.setSessionMeta(meta))
   handle('storage:tabs:load', (connectionId: string) => store.loadTabs(connectionId))
   handle('storage:tab:save', async (connectionId: string, tab: QueryTabState) => {
-    const prefs = await store.getPreferences()
+    const prefs = connectionPreferences({ prefs: await store.getConnectionPrefs(connectionId) })
     return store.saveTab(connectionId, tab, prefs.maxTabSizeToSave)
   })
   handle('storage:tab:delete', (connectionId: string, tabId: string) =>

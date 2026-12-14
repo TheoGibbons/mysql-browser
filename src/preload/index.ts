@@ -5,7 +5,6 @@ import type {
   ConnectionGroup,
   ConnectionSecretsEnvelope,
   IpcResult,
-  Preferences,
   QueryOutcome,
   QueryTabState,
   SchemaInfo,
@@ -97,11 +96,6 @@ const api = {
     /** Also deletes every connection inside the group. */
     remove: (id: string) =>
       call<{ connections: ConnectionConfig[]; groups: ConnectionGroup[] }>('groups:delete', id)
-  },
-
-  prefs: {
-    get: () => call<Preferences>('prefs:get'),
-    set: (prefs: Preferences) => call<Preferences>('prefs:set', prefs)
   },
 
   session: {

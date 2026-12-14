@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { connectionPreferences } from '@shared/types'
 import { useAppStore } from './store'
 import { ContextMenuProvider, useContextMenu } from './components/ui/ContextMenu'
 import { HomePage } from './components/HomePage'
@@ -8,6 +9,21 @@ import { UpdateChip } from './components/UpdateChip'
 import { HomeIcon } from './components/ui/Icons'
 import { isValidHex, tint } from './lib/color'
 
+/**
+ * Autosaves one connection tab's query tabs at its connection's own interval.
+ * Lives here rather than in ConnectionView, which is only mounted while its tab
+ * is the active one. An interval of 0 means "only save on close".
+ */
+function AutosaveTimer({ sessionId, seconds }: { sessionId: string; seconds: number }): null {
+  const flushAutosave = useAppStore((s) => s.flushAutosave)
+  useEffect(() => {
+    if (seconds <= 0) return
+    const timer = window.setInterval(() => void flushAutosave(sessionId), Math.max(2, seconds) * 1000)
+    return () => window.clearInterval(timer)
+  }, [sessionId, seconds, flushAutosave])
+  return null
+}
+
 function Shell(): JSX.Element {
   const ready = useAppStore((s) => s.ready)
   const init = useAppStore((s) => s.init)
@@ -16,22 +32,11 @@ function Shell(): JSX.Element {
   const setActiveSession = useAppStore((s) => s.setActiveSession)
   const closeConnTab = useAppStore((s) => s.closeConnTab)
   const flushAutosave = useAppStore((s) => s.flushAutosave)
-  const autoSaveIntervalSec = useAppStore((s) => s.prefs.autoSaveIntervalSec)
   const menu = useContextMenu()
 
   useEffect(() => {
     void init()
   }, [init])
-
-  // Autosave loop. Interval 0 means "only save on close".
-  useEffect(() => {
-    if (autoSaveIntervalSec <= 0) return
-    const timer = window.setInterval(
-      () => void flushAutosave(),
-      Math.max(2, autoSaveIntervalSec) * 1000
-    )
-    return () => window.clearInterval(timer)
-  }, [autoSaveIntervalSec, flushAutosave])
 
   // Last-chance save when the window goes away.
   useEffect(() => {
@@ -122,6 +127,13 @@ function Shell(): JSX.Element {
         })}
       </div>
 
+      {connTabs.map((tab) => (
+        <AutosaveTimer
+          key={tab.sessionId}
+          sessionId={tab.sessionId}
+          seconds={connectionPreferences(tab.config).autoSaveIntervalSec}
+        />
+      ))}
       {active ? <ConnectionView key={active.sessionId} conn={active} /> : <HomePage />}
       <UpdateChip />
     </div>

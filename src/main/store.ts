@@ -3,7 +3,6 @@
  *
  *   connections.json                    saved connections (secrets encrypted)
  *   groups.json                         home-screen groups, in display order
- *   preferences.json                    global preferences
  *   tools.json                          dump tool paths and last-used directories
  *   sessions/<connectionId>/meta.json   schema cache, open tabs, layout
  *   sessions/<connectionId>/tabs/*.json one file per tab (spec: one file per tab)
@@ -17,7 +16,6 @@ import { app, safeStorage } from 'electron'
 import {
   DEFAULT_HISTORY_COLUMNS,
   DEFAULT_LAYOUT,
-  DEFAULT_PREFERENCES,
   DEFAULT_TOOL_SETTINGS,
   toEngine,
   type ConnectionConfig,
@@ -549,15 +547,13 @@ export async function importConnections(
 // Preferences
 // ---------------------------------------------------------------------------
 
-export async function getPreferences(): Promise<Preferences> {
-  const stored = await readJson<Partial<Preferences>>(file('preferences.json'), {})
-  return { ...DEFAULT_PREFERENCES, ...stored }
-}
-
-export async function setPreferences(prefs: Preferences): Promise<Preferences> {
-  const merged = { ...DEFAULT_PREFERENCES, ...prefs }
-  await writeJson(file('preferences.json'), merged)
-  return merged
+/**
+ * A saved connection's preference overrides. Reads the raw entry, so it skips
+ * decrypting secrets that a tab save has no use for.
+ */
+export async function getConnectionPrefs(id: string): Promise<Partial<Preferences>> {
+  const stored = await readJson<ConnectionConfig[]>(file('connections.json'), [])
+  return stored.find((c) => c.id === id)?.prefs ?? {}
 }
 
 // ---------------------------------------------------------------------------
@@ -569,28 +565,11 @@ const MOVED_TOOL_KEYS = ['mysqldumpPath', 'mysqlPath', 'exportDirectory'] as con
 
 /**
  * The dump tool paths and the export directory used to be preferences, set up
- * front in a dialog. They are now remembered as they are used, so an existing
- * installation's values are carried across once and removed from the files that
- * no longer describe them — including any per-connection overrides, which would
- * otherwise reappear as phantom preference overrides forever.
+ * front in each connection's Preferences dialog. They are now remembered as
+ * they are used, so they are removed from the connections' overrides, where
+ * they would otherwise reappear as phantom preference overrides forever.
  */
 async function migrateToolSettings(): Promise<void> {
-  const prefs = await readJson<Record<string, unknown>>(file('preferences.json'), {})
-  const present = MOVED_TOOL_KEYS.filter((key) => key in prefs)
-
-  if (present.length > 0) {
-    const stored = await readJson<Partial<ToolSettings>>(file('tools.json'), {})
-    const next = { ...stored }
-    for (const key of present) {
-      const value = prefs[key]
-      if (typeof value === 'string' && value !== '' && !next[key]) next[key] = value
-      delete prefs[key]
-    }
-    await writeJson(file('tools.json'), { ...DEFAULT_TOOL_SETTINGS, ...next })
-    await writeJson(file('preferences.json'), prefs)
-    console.log(`Moved ${present.length} tool setting(s) out of preferences.`)
-  }
-
   // Stored connections keep their secrets encrypted, so this rewrites the raw
   // entries rather than going through listConnections/saveConnection.
   const connections = await readJson<ConnectionConfig[]>(file('connections.json'), [])

@@ -1,12 +1,10 @@
 import { create } from 'zustand'
 import {
   DEFAULT_LAYOUT,
-  DEFAULT_PREFERENCES,
   DEFAULT_TOOL_SETTINGS,
   type ConnectionConfig,
   type ConnectionGroup,
   type HistoryEntry,
-  type Preferences,
   type QueryTabState,
   type ResultSet,
   type SchemaInfo,
@@ -123,7 +121,6 @@ interface AppState {
   connections: ConnectionConfig[]
   /** Home-screen groups, in display order. */
   groups: ConnectionGroup[]
-  prefs: Preferences
   /** Dump tool paths and last-used directories, remembered as they are used. */
   toolSettings: ToolSettings
   connTabs: ConnTab[]
@@ -136,7 +133,6 @@ interface AppState {
   init(): Promise<void>
   setConnections(connections: ConnectionConfig[]): void
   setGroups(groups: ConnectionGroup[]): void
-  setPrefs(prefs: Preferences): Promise<void>
   /** Remembers a tool path or directory for the next tab that opens. */
   setToolSettings(patch: Partial<ToolSettings>): Promise<void>
 
@@ -180,7 +176,8 @@ interface AppState {
 
   setLayout(sessionId: string, patch: Partial<SessionLayout>): void
   markDirty(sessionId: string, tabId: string): void
-  flushAutosave(): Promise<void>
+  /** Saves the tabs edited since the last save: one connection tab's, or with no argument every one's. */
+  flushAutosave(sessionId?: string): Promise<void>
   persistMeta(sessionId: string): Promise<void>
 }
 
@@ -281,7 +278,6 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     connections: [],
     groups: [],
-    prefs: DEFAULT_PREFERENCES,
     toolSettings: DEFAULT_TOOL_SETTINGS,
     connTabs: [],
     activeSessionId: null,
@@ -293,13 +289,12 @@ export const useAppStore = create<AppState>((set, get) => {
       // the page is loaded in a plain browser (App renders a notice instead).
       if (typeof window === 'undefined' || !window.api) return
 
-      const [connections, groups, prefs, toolSettings] = await Promise.all([
+      const [connections, groups, toolSettings] = await Promise.all([
         window.api.connections.list(),
         window.api.groups.list(),
-        window.api.prefs.get(),
         window.api.tools.get()
       ])
-      set({ connections, groups, prefs, toolSettings, ready: true })
+      set({ connections, groups, toolSettings, ready: true })
 
       if (listening) return
       listening = true
@@ -337,11 +332,6 @@ export const useAppStore = create<AppState>((set, get) => {
 
     setGroups(groups) {
       set({ groups })
-    },
-
-    async setPrefs(prefs) {
-      const saved = await window.api.prefs.set(prefs)
-      set({ prefs: saved })
     },
 
     async setToolSettings(patch) {
@@ -459,6 +449,16 @@ export const useAppStore = create<AppState>((set, get) => {
     async closeConnTab(sessionId) {
       const tab = conn(sessionId)
       if (!tab) return
+      // The editor hands its text over 300 ms after the last keystroke, or at
+      // once when it loses focus. The tab's close button keeps focus where it
+      // is, so let go of it here, or text typed just before closing is lost.
+      // Only the active connection has an editor mounted.
+      if (sessionId === get().activeSessionId && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur()
+      }
+      // Otherwise edits made since the last autosave are lost, and with an
+      // interval of 0 ("only save on close") nothing would be saved at all.
+      await get().flushAutosave(sessionId)
       await get().persistMeta(sessionId)
       await window.api.session.close(sessionId).catch(() => undefined)
 
@@ -1043,11 +1043,17 @@ export const useAppStore = create<AppState>((set, get) => {
       set((state) => ({ dirtyTabs: { ...state.dirtyTabs, [`${sessionId}:${tabId}`]: true } }))
     },
 
-    async flushAutosave() {
+    async flushAutosave(only) {
       const { dirtyTabs, connTabs } = get()
-      const keys = Object.keys(dirtyTabs)
+      const keys = Object.keys(dirtyTabs).filter(
+        (key) => only === undefined || key.startsWith(`${only}:`)
+      )
       if (keys.length === 0) return
-      set({ dirtyTabs: {} })
+      set((state) => {
+        const rest = { ...state.dirtyTabs }
+        for (const key of keys) delete rest[key]
+        return { dirtyTabs: rest }
+      })
 
       await Promise.all(
         keys.map(async (key) => {
