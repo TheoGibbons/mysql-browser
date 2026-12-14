@@ -645,7 +645,7 @@ export const useAppStore = create<AppState>((set, get) => {
       // Cached already if any table from this schema is present.
       if (Object.keys(tab.columnsCache).some((k) => k.startsWith(`${schema}.`))) return
       // Completion asks on every keystroke, so collapse concurrent requests.
-      const inflightKey = `${sessionId} ${schema}`
+      const inflightKey = `${sessionId}\u0000${schema}`
       if (columnsInflight.has(inflightKey)) return
       columnsInflight.add(inflightKey)
       try {
