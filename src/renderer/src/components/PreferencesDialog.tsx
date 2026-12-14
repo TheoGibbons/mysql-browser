@@ -122,7 +122,7 @@ export function PreferencesDialog({ connection, onClose }: Props): JSX.Element {
             value={prefs.maxTabSizeToSave}
             onChange={(v) => patch({ maxTabSizeToSave: v })}
             suffix="characters"
-            hint="SQL longer than this is cut off when the tab is saved. Results with more cells (rows × columns) than this are saved without their result grid."
+            hint="SQL longer than this is cut off when the tab is saved, with a warning added at the top. Results with more cells (rows × columns) than this are saved without their result grid."
           />
         </div>
       </fieldset>

@@ -677,21 +677,47 @@ export async function loadTabs(connectionId: string): Promise<QueryTabState[]> {
   return found
 }
 
+const WARNING_RULE = '-- ' + '='.repeat(76)
+const WARNING_HEADING = '-- IMPORTANT: THIS TAB WAS CUT OFF WHEN IT WAS SAVED'
+
+/** A warning left at the top of a tab whose SQL was too long to save whole. */
+function truncationWarning(kept: number, total: number): string {
+  const n = (value: number): string => value.toLocaleString('en-US')
+  return [
+    WARNING_RULE,
+    WARNING_HEADING,
+    `-- Its SQL was ${n(total)} characters long, more than this connection's`,
+    `-- "Max tab size to save" of ${n(kept)}, so only the first ${n(kept)} characters`,
+    '-- were kept and the rest is gone. Raise the limit in this connection\'s',
+    '-- Preferences to keep long tabs whole. Delete this warning once you have read it.',
+    WARNING_RULE,
+    '',
+    ''
+  ].join('\n')
+}
+
+/** The warning above, as found at the top of a tab restored from a cut-off save. */
+const EXISTING_WARNING = new RegExp(`^${WARNING_RULE}\\n${WARNING_HEADING}\\n(?:--.*\\n)*?${WARNING_RULE}\\n\\n?`)
+
 export async function saveTab(
   connectionId: string,
   tab: QueryTabState,
   maxTabSize: number
 ): Promise<void> {
   // Oversized tabs are still saved, minus the parts that made them oversized.
+  // A tab restored from a cut-off save starts with the warning, so it is the SQL
+  // after the warning that gets measured and cut: saving again must neither
+  // stack warnings nor cut the SQL shorter each time.
   let payload = tab
-  const sqlTooBig = tab.sql.length > maxTabSize
+  const body = tab.sql.replace(EXISTING_WARNING, '')
+  const sqlTooBig = body.length > maxTabSize
   const resultSize = tab.result ? tab.result.rows.length * Math.max(1, tab.result.columns.length) : 0
   const resultTooBig = resultSize > maxTabSize
 
   if (sqlTooBig || resultTooBig) {
     payload = {
       ...tab,
-      sql: sqlTooBig ? tab.sql.slice(0, maxTabSize) : tab.sql,
+      sql: sqlTooBig ? truncationWarning(maxTabSize, body.length) + body.slice(0, maxTabSize) : tab.sql,
       result: resultTooBig ? null : tab.result
     }
   }
