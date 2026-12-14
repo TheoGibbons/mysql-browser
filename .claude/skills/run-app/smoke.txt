@@ -1,0 +1,15 @@
+# Smoke test: needs the MySQL container from SKILL.md on 127.0.0.1:33999.
+reset
+seed test-mysql mysql 127.0.0.1 33999 root run-test
+launch
+ss 01-home
+open test-mysql
+sql SELECT VERSION() AS version;
+run
+expect 1 row(s) returned
+ss 02-query
+prefs
+ss 03-preferences
+click-text Cancel
+close-conn
+quit
