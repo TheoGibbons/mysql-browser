@@ -348,10 +348,25 @@ async function runStatement(
   }
 }
 
+/**
+ * Tabs asked to stop the query they are running, by the Stop button or the
+ * read timeout. A script checks this between statements, because a cancel does
+ * not always make the current statement fail: MySQL's SLEEP() just returns 1,
+ * and a cancel that lands between two statements stops neither.
+ */
+const stopRequested = new Set<string>()
+
+/** Error a script ends with when it stops itself on a stop request. */
+class StoppedError extends Error {}
+
 /** Cancels a tab's in-flight query from the control connection. */
 async function cancelTab(tabId: string): Promise<{ killed: boolean }> {
   const entry = tabConnections.get(tabId)
-  if (!entry || !entry.busy || !control) return { killed: false }
+  if (!entry || !entry.busy) return { killed: false }
+  // Recorded even when the cancel cannot reach the server, so the script
+  // still stops after the statement it is on.
+  stopRequested.add(tabId)
+  if (!control) return { killed: false }
   try {
     // Cancelling is best-effort, but it must not fail merely because the control
     // socket went idle-dead while the user's query was still running.
@@ -385,8 +400,11 @@ async function runQuery(tabId: string, sql: string, limitRows?: number): Promise
   if (entry.busy) throw new Error('This tab already has a query running')
 
   entry.busy = true
+  stopRequested.delete(tabId)
   const results: ResultSet[] = []
   const executed: string[] = []
+  /** Whether a statement is on the server, so a failure belongs to it. */
+  let running = false
 
   // Read timeout is enforced client-side: neither driver has a per-query
   // timeout, so we cancel the query from the control connection instead.
@@ -400,15 +418,21 @@ async function runQuery(tabId: string, sql: string, limitRows?: number): Promise
     }, readTimeout)
   }
 
+  const stopIfAsked = (): void => {
+    if (timedOut || stopRequested.has(tabId)) throw new StoppedError()
+  }
+
   try {
     for (const statement of statements) {
+      stopIfAsked()
       let result: ResultSet
+      running = true
       try {
         result = await runStatement(entry, statement.text, limitRows ?? MAX_ROWS)
       } catch (err) {
         // An idle socket dropped by RDS/a NAT gateway looks exactly like this,
         // and the user should never have to press Reconnect for it.
-        if (timedOut || closed || !canRetryStatement(err, statement.text)) {
+        if (timedOut || stopRequested.has(tabId) || closed || !canRetryStatement(err, statement.text)) {
           // Tag the failure with the statement it came from, so the editor can
           // find that text in the tab and mark the spot the server named.
           throw describeFailure(err, statement.text)
@@ -420,6 +444,7 @@ async function runQuery(tabId: string, sql: string, limitRows?: number): Promise
           throw describeFailure(retryErr, statement.text)
         }
       }
+      running = false
       results.push(result)
       executed.push(statement.text)
 
@@ -427,17 +452,24 @@ async function runQuery(tabId: string, sql: string, limitRows?: number): Promise
       const schema = driver.schemaFromStatement(statement.text)
       if (schema) currentSchema = schema
     }
+    // The last statement may have returned a result after being cancelled.
+    stopIfAsked()
     return { results, statements: executed }
   } catch (err) {
+    const notRun = statements.length - executed.length - (running ? 1 : 0)
+    const rest =
+      notRun > 0 ? ` ${notRun} statement${notRun === 1 ? '' : 's'} after it ${notRun === 1 ? 'was' : 'were'} not run.` : ''
     if (timedOut) {
       throw new Error(
-        `Query exceeded the ${prefs.readTimeoutSec}s read timeout and was cancelled. ` +
-          `Raise "DBMS connection read timeout interval" in Preferences to allow longer queries.`
+        `Query exceeded the ${prefs.readTimeoutSec}s read timeout and was cancelled.${rest} ` +
+          `Raise "DBMS connection read timeout interval" in this connection's Preferences to allow longer queries.`
       )
     }
+    if (err instanceof StoppedError) throw new Error(`Query was stopped.${rest}`)
     throw err
   } finally {
     if (timer) clearTimeout(timer)
+    stopRequested.delete(tabId)
     entry.busy = false
     entry.lastUsed = Date.now()
   }
