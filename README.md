@@ -5,14 +5,23 @@ whose defining feature is **parallelism**: every connection tab, and every query
 tab within it, runs on its own thread with its own MySQL connection, so a slow
 query in one tab never blocks the UI or any other tab.
 
-The application itself is a Windows desktop app, distributed as an installer
-from [GitHub Releases](https://github.com/TheoGibbons/mysql-browser/releases) —
-there is nothing to deploy to run it. **The five deployment sections below cover
-the marketing site in `site/`**, a single static page that points visitors at
-the latest installer. See [Releasing the app](#releasing-the-app) for the
-desktop side.
+## Download
+
+- [Latest release](https://github.com/TheoGibbons/mysql-browser/releases/latest) — the Windows installer (.exe)
+- [www.mysql-browser.com](https://www.mysql-browser.com/) — the app's website
+
+## Repo
+
+https://github.com/TheoGibbons/mysql-browser
 
 ## Deploying to LIVE
+
+The application itself is a Windows desktop app, distributed as an installer
+from [GitHub Releases](https://github.com/TheoGibbons/mysql-browser/releases) —
+there is nothing to deploy to run it. **The five deployment sections cover the
+marketing site in `site/`**, a single static page that points visitors at the
+latest installer. See [Releasing the app](#releasing-the-app) for the desktop
+side.
 
 Needs only Docker. This path serves plain HTTP on port 80 and TLS is the
 operator's job — put Cloudflare, nginx or Caddy in front of it.
