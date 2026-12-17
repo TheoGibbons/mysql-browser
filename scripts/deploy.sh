@@ -101,7 +101,9 @@ done
 # container whose image ID changed: services that are not rolled restarted on
 # every deploy. These images never leave the host, so nothing reads it.
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
-"${compose[@]}" build
+# --pull, so a base image's security fixes arrive with the next deploy. Without it
+# the server keeps building on the copy it first downloaded.
+"${compose[@]}" build --pull
 
 if (( ${#before_rollout[@]} )); then
   "${compose[@]}" up -d --wait --wait-timeout 90 "${before_rollout[@]}"
