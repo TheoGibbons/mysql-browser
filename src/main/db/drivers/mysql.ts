@@ -14,7 +14,7 @@ import type {
 } from '@shared/types'
 import { mysqlDialect, qualify } from '@shared/dialect'
 import type { Driver, DriverConnection, DriverContext, RawResult } from '../driver'
-import { explainTlsError, readCaFile } from '../tls'
+import { explainTlsError, isLoopbackHost, readCaFile } from '../tls'
 import {
   BINARY_CHARSET,
   FLAG_AUTO_INCREMENT,
@@ -248,7 +248,12 @@ export class MysqlDriver implements Driver {
       bigNumberStrings: true,
       multipleStatements: false,
       charset: 'utf8mb4_general_ci',
-      typeCast: castField
+      typeCast: castField,
+      // The default MySQL 8 login encrypts the password with a key it asks the
+      // server for. Over a tunnel or to this machine there is no network path on
+      // which to swap that key; anywhere else it is the user's call.
+      allowPublicKeyRetrieval:
+        tunnel !== null || isLoopbackHost(config.host) || config.allowPublicKeyRetrieval === true
     }
 
     if (isIam) {
@@ -277,6 +282,13 @@ export class MysqlDriver implements Driver {
    */
   private decorateError(err: any): any {
     explainTlsError(err, this.ctx.config)
+    if (err?.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') {
+      err.message =
+        'This login needs a secure way to send the password, and the connection is not encrypted.\n\n' +
+        'Tick "Enable SSL/TLS" in the connection settings if the server supports it. If not, and you ' +
+        'trust the network between you and the server, tick "Allow public key retrieval" instead.'
+      return err
+    }
     if (this.ctx.config.method !== 'iam' || err?.code !== 'ER_ACCESS_DENIED_ERROR') return err
     const message =
       `${err.sqlMessage || err.message}\n\n` +

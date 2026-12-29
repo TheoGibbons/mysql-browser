@@ -43,6 +43,7 @@ function blankConnection(): ConnectionConfig {
     useSSL: false,
     rejectUnauthorized: true,
     sslCaFile: '',
+    allowPublicKeyRetrieval: false,
     color: '',
     confirmModifying: false,
     createdAt: Date.now()
@@ -513,6 +514,28 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
             sign with their own CA, published by the provider. Leave blank to use the system trust
             store.
           </span>
+
+          {!isPostgres && (
+            <>
+              <label>Public Key:</label>
+              <label
+                className="checkline"
+                style={{ opacity: sslOn || config.method === 'ssh' ? 0.45 : 1 }}
+              >
+                <input
+                  type="checkbox"
+                  disabled={sslOn || config.method === 'ssh'}
+                  checked={config.allowPublicKeyRetrieval ?? false}
+                  onChange={(e) => patch({ allowPublicKeyRetrieval: e.target.checked })}
+                />
+                Allow public key retrieval
+              </label>
+              <span className="hint">
+                Lets a MySQL 8 login work without SSL. Only for a network you trust: someone in
+                between could read the password. Not needed for SSH or a server on this computer.
+              </span>
+            </>
+          )}
         </div>
       </fieldset>
 

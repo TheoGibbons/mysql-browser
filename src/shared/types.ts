@@ -57,6 +57,12 @@ export interface ConnectionConfig {
    * not a secret, so it is stored and exported in plaintext like `sshKeyFile`.
    */
   sslCaFile?: string
+  /**
+   * MySQL only - without TLS, let the login ask the server for its RSA public
+   * key. Nothing proves the key is the server's own, so someone in between could
+   * send theirs and read the password. Always allowed over SSH and to this machine.
+   */
+  allowPublicKeyRetrieval?: boolean
 
   /** Per-connection preference overrides. Unset keys fall back to `DEFAULT_PREFERENCES`. */
   prefs?: Partial<Preferences>

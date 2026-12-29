@@ -14,6 +14,12 @@ export function readCaFile(config: ConnectionConfig): string | undefined {
   }
 }
 
+/** True when `host` is this machine. Blank counts: the drivers then dial 127.0.0.1. */
+export function isLoopbackHost(host: string | undefined): boolean {
+  const name = (host ?? '').trim().toLowerCase()
+  return name === '' || name === 'localhost' || name === '::1' || /^127(\.\d{1,3}){3}$/.test(name)
+}
+
 const UNTRUSTED_CODES = new Set([
   'SELF_SIGNED_CERT_IN_CHAIN',
   'DEPTH_ZERO_SELF_SIGNED_CERT',
