@@ -15,7 +15,8 @@ if (process.platform !== 'win32' || !process.env.CI) throw new Error('Only for C
 const [previousInstaller] = process.argv.slice(2)
 const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 const newInstaller = path.resolve('release', `MySQL-Browser-Setup-${version}.exe`)
-const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'mysql-browser', 'MySQL Browser.exe')
+const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'MySQL Browser', 'MySQL Browser.exe')
+const electronVersion = JSON.parse(fs.readFileSync('node_modules/electron/package.json', 'utf8')).version
 const PASSWORD = 'påss "word"'
 
 function check(name, ok, detail = '') {
@@ -24,6 +25,7 @@ function check(name, ok, detail = '') {
 }
 
 async function withApp(run) {
+  if (!fs.existsSync(exe)) throw new Error(`Not installed at ${exe}`)
   const app = await electron.launch({ executablePath: exe, timeout: 60_000 })
   try {
     const page = await app.firstWindow()
@@ -57,7 +59,8 @@ install(newInstaller)
 await withApp(async (page) => {
   const info = await page.evaluate(() => window.api.app.info())
   console.log('this build:', JSON.stringify(info))
-  check('the new version is installed', info.version === version, info.version)
+  // Between releases both have the same version number, so compare Electron as well.
+  check('this build is installed', info.version === version && info.electron === electronVersion)
 
   const saved = await page.evaluate(() => window.api.connections.list())
   check('the saved password still opens', saved.find((c) => c.id === 'conn_check')?.password === PASSWORD)
