@@ -1,6 +1,7 @@
 /**
  * Installs the latest release, saves a connection in it, installs the build from
- * release/ over the top, and checks the app opens and still has the password.
+ * release/ over the top, and checks the app opens and still has the password. Then
+ * checks that this build saves passwords, and never erases one it cannot read.
  *
  * Only for a throwaway Windows machine: it installs the app and writes to its
  * real data folder. CI runs it (.github/workflows/ci.yml).
@@ -17,6 +18,7 @@ const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 const newInstaller = path.resolve('release', `MySQL-Browser-Setup-${version}.exe`)
 const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'MySQL Browser', 'MySQL Browser.exe')
 const electronVersion = JSON.parse(fs.readFileSync('node_modules/electron/package.json', 'utf8')).version
+const connectionsFile = path.join(process.env.APPDATA, 'mysql-browser', 'connections.json')
 const PASSWORD = 'påss "zebra"'
 
 function check(name, ok, detail = '') {
@@ -36,6 +38,21 @@ async function withApp(run) {
   }
 }
 
+const readStored = () => JSON.parse(fs.readFileSync(connectionsFile, 'utf8'))
+const storedPassword = () => readStored().find((c) => c.id === 'conn_check').password
+const isEncrypted = (value) => value.startsWith('enc:') && !fs.readFileSync(connectionsFile, 'utf8').includes('zebra')
+
+/** The password as the app shows it. */
+const shownPassword = (page) =>
+  page.evaluate(async () => (await window.api.connections.list()).find((c) => c.id === 'conn_check')?.password)
+
+/** Saves the connection the way the Preferences dialog does: all of it, as the app shows it. */
+const savePreferences = (page, prefs) =>
+  page.evaluate(async (prefs) => {
+    const shown = (await window.api.connections.list()).find((c) => c.id === 'conn_check')
+    await window.api.connections.save({ ...shown, prefs })
+  }, prefs)
+
 const install = (file) => execFileSync(path.resolve(file), ['/S'], { stdio: 'inherit' })
 
 install(previousInstaller)
@@ -52,9 +69,8 @@ const before = await withApp(async (page) => {
 })
 console.log('previous release:', JSON.stringify(before))
 
-const stored = fs.readFileSync(path.join(process.env.APPDATA, 'mysql-browser', 'connections.json'), 'utf8')
-const onDisk = JSON.parse(stored).find((c) => c.id === 'conn_check').password
-check('the password is encrypted on disk', onDisk.startsWith('enc:') && !stored.includes('zebra'), onDisk.slice(0, 12))
+const byPrevious = storedPassword()
+check('the password is encrypted on disk', isEncrypted(byPrevious), byPrevious.slice(0, 12))
 
 install(newInstaller)
 await withApp(async (page) => {
@@ -78,4 +94,31 @@ await withApp(async (page) => {
   })
   check('the database worker runs', /ECONNREFUSED/.test(error), error.slice(0, 120))
   await page.screenshot({ path: 'release/check-windows.png' })
+
+  await savePreferences(page, { readTimeoutSec: 31 })
+})
+
+// On Windows, encrypting the same text twice gives different values, so a new one is this build's.
+const byThisBuild = storedPassword()
+check('this build encrypts the password', isEncrypted(byThisBuild) && byThisBuild !== byPrevious, byThisBuild.slice(0, 12))
+await withApp(async (page) => {
+  check('the password this build saved opens after a restart', (await shownPassword(page)) === PASSWORD)
+})
+
+// Change the last byte, so the password can no longer be decrypted.
+const bytes = Buffer.from(byThisBuild.slice('enc:v1:'.length), 'base64')
+bytes[bytes.length - 1] ^= 1
+const damaged = 'enc:v1:' + bytes.toString('base64')
+fs.writeFileSync(
+  connectionsFile,
+  JSON.stringify(readStored().map((c) => (c.id === 'conn_check' ? { ...c, password: damaged } : c)))
+)
+await withApp(async (page) => {
+  check('an unreadable password shows as blank', (await shownPassword(page)) === '')
+  await savePreferences(page, { readTimeoutSec: 32 })
+  check('saving preferences keeps an unreadable password', storedPassword() === damaged)
+  await page.evaluate(() =>
+    window.api.connections.importAll({ connections: [{ id: 'conn_other', name: 'other', engine: 'mysql' }] })
+  )
+  check('importing keeps an unreadable password', readStored().length === 2 && storedPassword() === damaged)
 })
