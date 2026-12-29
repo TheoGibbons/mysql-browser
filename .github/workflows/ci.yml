@@ -1,0 +1,38 @@
+name: CI
+
+# deploy.yml deploys the site and release.yml releases the app. These checks are what
+# Renovate waits for before it merges an update to either.
+on:
+  push:
+    branches: [main, 'renovate/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # --wait fails unless the site turns healthy.
+      - run: docker compose up -d --build --wait --wait-timeout 120
+      - run: curl -fsS -o /dev/null http://127.0.0.1:3084/
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --no-color
