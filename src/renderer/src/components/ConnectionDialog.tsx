@@ -191,51 +191,66 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
       width={720}
       onClose={onClose}
       footer={
-        <>
-          <button
-            className="btn"
-            style={{ minWidth: 120 }}
-            onClick={test}
-            title={testing ? 'Stop the connection test' : undefined}
-          >
-            {testing ? 'Stop Test' : 'Test Connection'}
-          </button>
-          {testing ? (
-            <span className="hint">Testing…</span>
-          ) : (
-            testResult && (
-              <span
-                className="hint"
-                style={{
-                  color:
-                    testResult.tone === 'ok'
-                      ? 'var(--ok)'
-                      : testResult.tone === 'error'
-                        ? 'var(--error)'
-                        : undefined,
-                  maxWidth: 320,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap'
-                }}
-                title={testResult.message}
-              >
-                {testResult.message}
-              </span>
-            )
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {/* Errors say what to change in the form above, so show all of it. */}
+          {!testing && testResult?.tone === 'error' && (
+            <div
+              className="hint"
+              style={{
+                color: 'var(--error)',
+                marginBottom: 8,
+                maxHeight: 160,
+                overflow: 'auto',
+                overflowWrap: 'anywhere',
+                whiteSpace: 'pre-line',
+                userSelect: 'text'
+              }}
+            >
+              {testResult.message}
+            </div>
           )}
-          <div className="spacer" />
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="btn primary"
-            onClick={save}
-            disabled={nameInvalid || saving}
-          >
-            OK
-          </button>
-        </>
+          <div className="row" style={{ gap: 6 }}>
+            <button
+              className="btn"
+              style={{ minWidth: 120 }}
+              onClick={test}
+              title={testing ? 'Stop the connection test' : undefined}
+            >
+              {testing ? 'Stop Test' : 'Test Connection'}
+            </button>
+            {testing ? (
+              <span className="hint">Testing…</span>
+            ) : (
+              testResult &&
+              testResult.tone !== 'error' && (
+                <span
+                  className="hint"
+                  style={{
+                    color: testResult.tone === 'ok' ? 'var(--ok)' : undefined,
+                    maxWidth: 320,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                  }}
+                  title={testResult.message}
+                >
+                  {testResult.message}
+                </span>
+              )
+            )}
+            <div className="spacer" />
+            <button className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className="btn primary"
+              onClick={save}
+              disabled={nameInvalid || saving}
+            >
+              OK
+            </button>
+          </div>
+        </div>
       }
     >
       <div className="form-grid" style={{ marginBottom: 12 }}>
