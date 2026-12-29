@@ -192,7 +192,8 @@ git push origin main --follow-tags
 
 The tag push runs `.github/workflows/release.yml`, which signs and verifies the
 app, NSIS uninstaller, and installer on Windows. It uploads the installer to a
-GitHub Release along with the `latest.yml` that the updater reads. The workflow refuses to build if the tag
+GitHub Release along with the `latest.yml` that the updater reads. The release stays
+a draft until every file is there. The workflow refuses to build if the tag
 and `package.json` disagree, because the release would then be named after one
 version while the update feed advertised another.
 

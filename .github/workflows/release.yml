@@ -79,11 +79,45 @@ jobs:
       # Tag refs publish, including a manual run that selects a v* tag.
       # Manual branch runs sign and verify without publishing; download those
       # installers from the workflow artifact below.
-      - name: Build, sign, verify, and publish
+      #
+      # electron-builder uploads files in parallel, and each upload creates the
+      # release if there is none, which published 0.1.29 as two halves. Give them
+      # one draft to share. Users see nothing until it is complete.
+      - name: Create a draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes ''
+          # A new draft takes a moment to appear in the list electron-builder reads.
+          for _ in {1..30}; do
+            gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' | grep -qxF "$GITHUB_REF_NAME" && exit 0
+            sleep 2
+          done
+          echo "The draft release did not appear." >&2
+          exit 1
+
+      - name: Build, sign, verify, and upload
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_DRAFT: 'true' # never publish by itself; the next step does
         run: npm run release
+
+      - name: Publish the release once it is complete
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          exe="MySQL-Browser-Setup-${GITHUB_REF_NAME#v}.exe"
+          files="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          for file in latest.yml "$exe" "$exe.blockmap"; do
+            grep -qxF "$file" <<<"$files" || { echo "$file was not uploaded." >&2; exit 1; }
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
 
       - name: Build, sign, and verify without publishing
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
