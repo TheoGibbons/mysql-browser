@@ -1,7 +1,7 @@
 # Plan: saved passwords on Electron 46
 
-Written 2026-12-29. **Status:** the code for release 1 is written and tested locally, but not
-released. Release 2 has not started.
+Written 2026-12-29. **Status:** release 1 is out as 0.1.30 (2026-12-29). Release 2,
+the move to Electron 46, has not started.
 
 ## Why
 
@@ -18,8 +18,8 @@ connections if any of them has a password, and could not save one that does.
 
 ## Approach
 
-Release the change on Electron 45, which has both sets of methods. Move to
-Electron 46 in a later release, so a problem in either is easy to place.
+The change was released on Electron 45, which has both sets of methods. Electron 46
+comes in a later release, so a problem in either is easy to place.
 
 ## What was tested
 
@@ -40,13 +40,13 @@ than installed. "Old" is the 0.1.29 code, "new" is release 1.
 - People can update straight from an old release, and going back to one still works.
 - `shouldReEncrypt` was `false` every time, so the app ignores it.
 
-## Release 1: new methods, still on Electron 45
+## Release 1: new methods, still on Electron 45 (done, 0.1.30)
 
-### 1. Update the local install (done)
+### 1. Update the local install
 
 `node_modules` had Electron 33, whose types lack the new methods.
 
-### 2. `src/main/store.ts`: switch to the new methods (done)
+### 2. `src/main/store.ts`: switch to the new methods
 
 - `encrypt`, `decrypt`, `protect` and `unprotect` become async. Keep the `enc:v1:` prefix.
 - Drop the availability checks. `isAsyncEncryptionAvailable()` is always `true` once
@@ -55,15 +55,15 @@ than installed. "Old" is the 0.1.29 code, "new" is release 1.
   `listConnections`, `saveConnection`, `setConnectionDatabase`, `deleteConnection`,
   `arrangeConnections` and `deleteGroup`.
 
-**Behaviour change:** if encryption fails, saving now fails with an error. Today the
-password is silently stored as plain text. The connection, Preferences and import
+**Behaviour change:** if encryption fails, saving now fails with an error. Before, the
+password was silently stored as plain text. The connection, Preferences and import
 screens already show such errors.
 
-### 3. `src/main/store.ts`: never overwrite a password that could not be read (done)
+### 3. `src/main/store.ts`: never overwrite a password that could not be read
 
-This bug is in 0.1.29. When a password can't be decrypted, the app treats it as
-blank. Saving that connection, or only its Preferences, then writes the blank over
-the stored password. An import does it to every connection at once.
+This bug was in 0.1.29. When a password couldn't be decrypted, the app treated it as
+blank. Saving that connection, or only its Preferences, then wrote the blank over the
+stored password. An import did it to every unreadable password at once.
 
 It matters more now, because Electron's new method can also fail *temporarily*. The
 stored value has to survive so that the next start can read it.
@@ -72,12 +72,12 @@ stored value has to survive so that the next start can read it.
   keep the stored value.
 - `importConnections`: work on the stored entries as they are, and encrypt only the
   passwords that came from the import file.
-- Log a failed decrypt, without the value. Today it leaves no trace.
+- Log a failed decrypt, without the value. Before, it left no trace.
 
-### 4. `scripts/check-windows.mjs`: cover writing as well as reading (written)
+### 4. `scripts/check-windows.mjs`: cover writing as well as reading
 
-It already saves a password in the latest release, installs the new build over it and
-reads the password back. Add, using the new build:
+It already saved a password in the latest release, installed the new build over it and
+read the password back. Added, using the new build:
 
 1. Save the connection with a changed preference, restart, and check that the password
    is encrypted on disk and still opens.
@@ -89,9 +89,9 @@ reads the password back. Add, using the new build:
 
 - Done: `npm run typecheck`, `npm run build`, the checks above, and a connection to a
   real MySQL 8.0 server with a password the new code saved.
-- Left to do by hand: add and edit a connection in its dialog, and connect through SSH
-  with a saved passphrase.
-- Release as 0.1.30 once the Windows CI job passes.
+- Done: the Windows CI job passed, and 0.1.30 was published.
+- **Still to check by hand:** add and edit a connection in its dialog, and connect
+  through SSH with a saved passphrase.
 
 ## Release 2: Electron 46
 
@@ -107,7 +107,7 @@ Dashboard (issue #4).
 
 ## Side effect for development in WSL
 
-WSL here has no keyring, so the app currently stores passwords as plain text in dev
-runs. With the new methods they are stored as `enc:v1:`, but with a fixed key, so they
-are still not really protected. An older build run on the same data shows those
+WSL here has no keyring, so up to 0.1.29 dev runs stored passwords as plain text. Now
+they are stored as `enc:v1:`, but with a fixed key, so they are still not really
+protected. An older build run on the same data shows those
 passwords as blank. Windows is not affected.
