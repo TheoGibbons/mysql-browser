@@ -16,7 +16,7 @@
     "release": "electron-vite build && electron-builder --win --config scripts/electron-builder-release.cjs --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9",
+    "electron-updater": "^6.8.11",
     "mysql2": "^3.27.0",
     "pg": "^8.22.0",
     "ssh2": "^1.16.0"
@@ -31,21 +31,21 @@
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.36.1",
     "@lezer/highlight": "^1.2.3",
-    "@types/node": "^22.10.2",
+    "@types/node": "^24.9.0",
     "@types/pg": "^8.20.4",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@types/ssh2": "^1.15.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
-    "electron-vite": "^2.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
     "playwright-core": "^1.66.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sql-formatter": "^15.4.9",
     "typescript": "^5.7.2",
-    "vite": "^5.4.11",
+    "vite": "^8.4.5",
     "zustand": "^5.0.2"
   },
   "build": {
@@ -81,9 +81,5 @@
       "repo": "mysql-browser",
       "releaseType": "release"
     }
-  },
-  "allowScripts": {
-    "electron@33.4.11": true,
-    "esbuild@0.21.5": true
   }
 }

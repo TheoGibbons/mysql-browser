@@ -248,9 +248,7 @@ export function registerIpc(): void {
 
   // --- shell helpers -----------------------------------------------------
 
-  handle('clipboard:write', (text: string) => {
-    clipboard.writeText(text)
-  })
+  handle('clipboard:write', (text: string) => clipboard.writeText(text))
   handle('clipboard:read', () => clipboard.readText())
 
   handle(

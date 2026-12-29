@@ -294,7 +294,7 @@ Under Electron's `userData`:
 ## Develop / build
 
 ```bash
-npm install              # electron/esbuild postinstall scripts are pre-approved in package.json
+npm install              # Electron itself downloads the first time it runs
 npm run dev              # electron-vite dev server
 npm run typecheck        # tsc for both the node and web projects
 npm run build            # production build into out/

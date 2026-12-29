@@ -26,6 +26,32 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  # Builds the installer, unsigned, and updates the latest release to it on Windows.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run dist:installer -- --publish never
+      - run: gh release download --pattern '*.exe' --dir previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - shell: bash
+        run: node scripts/check-windows.mjs previous/*.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unsigned-windows-build
+          path: |
+            release/*.exe
+            release/check-windows.png
+          retention-days: 7
+
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 10

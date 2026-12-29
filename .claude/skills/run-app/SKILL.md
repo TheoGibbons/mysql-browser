@@ -13,6 +13,7 @@ All paths are relative to the repo root.
 ## Prerequisites
 
 - `npm install`. This brings in `playwright-core`, a dev dependency used only by this driver.
+- `npx install-electron`. Electron no longer downloads itself during `npm install`.
 - A display. In WSL, WSLg already provides one (`DISPLAY=:0`), and the app window
   opens on the Windows desktop while the driver runs. On a headless Linux box,
   wrap the driver in `xvfb-run -a`.
