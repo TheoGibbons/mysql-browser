@@ -121,39 +121,57 @@ async function writeJson(filePath: string, value: unknown): Promise<void> {
 // Secrets
 // ---------------------------------------------------------------------------
 
-function encrypt(value: string): string {
+async function encrypt(value: string): Promise<string> {
   if (!value) return ''
-  if (!safeStorage.isEncryptionAvailable()) return value
-  return ENC_PREFIX + safeStorage.encryptString(value).toString('base64')
+  return ENC_PREFIX + (await safeStorage.encryptStringAsync(value)).toString('base64')
 }
 
-function decrypt(value: string | undefined): string | undefined {
-  if (!value) return value
-  if (!value.startsWith(ENC_PREFIX)) return value
-  if (!safeStorage.isEncryptionAvailable()) return ''
+/**
+ * Blank secrets are never encrypted, so '' for a stored ciphertext always means
+ * it could not be read. That can be temporary (the OS key store was not ready),
+ * so callers must not write the '' back over it.
+ */
+async function decrypt(value: string | undefined): Promise<string | undefined> {
+  if (!value?.startsWith(ENC_PREFIX)) return value
   try {
-    return safeStorage.decryptString(Buffer.from(value.slice(ENC_PREFIX.length), 'base64'))
-  } catch {
+    const sealed = Buffer.from(value.slice(ENC_PREFIX.length), 'base64')
+    return (await safeStorage.decryptStringAsync(sealed)).result
+  } catch (err) {
+    console.error('Could not decrypt a saved secret:', err)
     return ''
   }
 }
 
-function protect(config: ConnectionConfig): ConnectionConfig {
+/**
+ * Encrypts a connection's secrets for writing. `stored` is the entry being
+ * replaced: the renderer shows a secret that could not be read as blank, so a
+ * blank over an unreadable one keeps the stored value rather than erasing it.
+ */
+async function protect(
+  config: ConnectionConfig,
+  stored?: ConnectionConfig
+): Promise<ConnectionConfig> {
   const out = { ...config }
   for (const key of SECRET_FIELDS) {
     const value = out[key]
-    if (value) out[key] = encrypt(value)
+    const before = stored?.[key]
+    if (value) out[key] = await encrypt(value)
+    else if (before && (await decrypt(before)) === '') out[key] = before
   }
   return out
 }
 
-function unprotect(config: ConnectionConfig): ConnectionConfig {
+async function unprotect(config: ConnectionConfig): Promise<ConnectionConfig> {
   const out = { ...config }
   for (const key of SECRET_FIELDS) {
     const value = out[key]
-    if (value) out[key] = decrypt(value)
+    if (value) out[key] = await decrypt(value)
   }
   return out
+}
+
+function unprotectAll(stored: ConnectionConfig[]): Promise<ConnectionConfig[]> {
+  return Promise.all(stored.map(unprotect))
 }
 
 // --- portable secrets (export files) ---------------------------------------
@@ -263,17 +281,17 @@ function openSecrets(envelope: unknown, passphrase: string): SecretsMap {
 
 export async function listConnections(): Promise<ConnectionConfig[]> {
   const stored = await readJson<ConnectionConfig[]>(file('connections.json'), [])
-  return stored.map(unprotect)
+  return unprotectAll(stored)
 }
 
 export async function saveConnection(config: ConnectionConfig): Promise<ConnectionConfig[]> {
   const stored = await readJson<ConnectionConfig[]>(file('connections.json'), [])
   const index = stored.findIndex((c) => c.id === config.id)
-  const next = protect(config)
+  const next = await protect(config, stored[index])
   if (index >= 0) stored[index] = next
   else stored.push(next)
   await writeJson(file('connections.json'), stored)
-  return stored.map(unprotect)
+  return unprotectAll(stored)
 }
 
 /**
@@ -291,7 +309,7 @@ export async function setConnectionDatabase(
     stored[index] = { ...stored[index], database }
     await writeJson(file('connections.json'), stored)
   }
-  return stored.map(unprotect)
+  return unprotectAll(stored)
 }
 
 export async function deleteConnection(id: string): Promise<ConnectionConfig[]> {
@@ -299,7 +317,7 @@ export async function deleteConnection(id: string): Promise<ConnectionConfig[]> 
   const next = stored.filter((c) => c.id !== id)
   await writeJson(file('connections.json'), next)
   await fsp.rm(file('sessions', safeId(id)), { recursive: true, force: true }).catch(() => undefined)
-  return next.map(unprotect)
+  return unprotectAll(next)
 }
 
 /**
@@ -324,7 +342,7 @@ export async function arrangeConnections(
   next.push(...remaining.values())
 
   await writeJson(file('connections.json'), next)
-  return next.map(unprotect)
+  return unprotectAll(next)
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +387,7 @@ export async function deleteGroup(
 
   const groups = (await listGroups()).filter((g) => g.id !== id)
   await writeJson(file('groups.json'), groups)
-  return { connections: kept.map(unprotect), groups }
+  return { connections: await unprotectAll(kept), groups }
 }
 
 // ---------------------------------------------------------------------------
@@ -474,20 +492,21 @@ export async function importConnections(
   }
   const groups = [...groupsById.values()]
 
-  // Work in plaintext, then encrypt once on write.
-  const byId = new Map<string, ConnectionConfig>()
-  for (const c of await listConnections()) byId.set(c.id, c)
+  // Work on the entries as stored: secrets already on disk are carried over still
+  // encrypted, so one that cannot be read right now is not lost.
+  const stored = await readJson<ConnectionConfig[]>(file('connections.json'), [])
+  const byId = new Map(stored.map((c) => [c.id, c]))
 
   let added = 0
   let updated = 0
   let skipped = 0
   let restored = 0
 
-  items.forEach((item, index) => {
+  for (const [index, item] of items.entries()) {
     const cfg = item as Partial<ConnectionConfig>
     if (!cfg || typeof cfg !== 'object' || typeof cfg.name !== 'string' || cfg.name.trim() === '') {
       skipped++
-      return
+      continue
     }
 
     const id =
@@ -522,7 +541,7 @@ export async function importConnections(
     for (const key of SECRET_FIELDS) {
       const fromEnvelope = sealed[key]
       if (typeof fromEnvelope === 'string' && fromEnvelope !== '') {
-        merged[key] = fromEnvelope
+        merged[key] = await encrypt(fromEnvelope)
         restoredHere = true
       } else if (existing) {
         merged[key] = existing[key]
@@ -535,12 +554,12 @@ export async function importConnections(
     byId.set(id, merged)
     if (existing) updated++
     else added++
-  })
+  }
 
-  const plain = [...byId.values()]
-  await writeJson(file('connections.json'), plain.map(protect))
+  const next = [...byId.values()]
+  await writeJson(file('connections.json'), next)
   await writeJson(file('groups.json'), groups)
-  return { connections: plain, groups, added, updated, skipped, restored }
+  return { connections: await unprotectAll(next), groups, added, updated, skipped, restored }
 }
 
 // ---------------------------------------------------------------------------
