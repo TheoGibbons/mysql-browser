@@ -530,16 +530,13 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
             store.
           </span>
 
-          {!isPostgres && (
+          {/* SSL and SSH already protect the password, so the option does nothing there. */}
+          {!isPostgres && !sslOn && config.method !== 'ssh' && (
             <>
               <label>Public Key:</label>
-              <label
-                className="checkline"
-                style={{ opacity: sslOn || config.method === 'ssh' ? 0.45 : 1 }}
-              >
+              <label className="checkline">
                 <input
                   type="checkbox"
-                  disabled={sslOn || config.method === 'ssh'}
                   checked={config.allowPublicKeyRetrieval ?? false}
                   onChange={(e) => patch({ allowPublicKeyRetrieval: e.target.checked })}
                 />
@@ -547,7 +544,7 @@ export function ConnectionDialog({ initial, onClose, onSaved }: Props): JSX.Elem
               </label>
               <span className="hint">
                 Lets a MySQL 8 login work without SSL. Only for a network you trust: someone in
-                between could read the password. Not needed for SSH or a server on this computer.
+                between could read the password. Not needed for a server on this computer.
               </span>
             </>
           )}
