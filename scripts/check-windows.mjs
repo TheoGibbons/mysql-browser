@@ -17,7 +17,7 @@ const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 const newInstaller = path.resolve('release', `MySQL-Browser-Setup-${version}.exe`)
 const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'MySQL Browser', 'MySQL Browser.exe')
 const electronVersion = JSON.parse(fs.readFileSync('node_modules/electron/package.json', 'utf8')).version
-const PASSWORD = 'påss "word"'
+const PASSWORD = 'påss "zebra"'
 
 function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`)
@@ -53,7 +53,8 @@ const before = await withApp(async (page) => {
 console.log('previous release:', JSON.stringify(before))
 
 const stored = fs.readFileSync(path.join(process.env.APPDATA, 'mysql-browser', 'connections.json'), 'utf8')
-check('the password is encrypted on disk', !stored.includes('word'))
+const onDisk = JSON.parse(stored).find((c) => c.id === 'conn_check').password
+check('the password is encrypted on disk', onDisk.startsWith('enc:') && !stored.includes('zebra'), onDisk.slice(0, 12))
 
 install(newInstaller)
 await withApp(async (page) => {
